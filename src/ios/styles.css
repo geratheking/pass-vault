@@ -1,0 +1,80 @@
+body { display: flex; flex-direction: column; align-items: center; }
+.screen { display: none; width: 100%; }
+.screen.active { display: block; }
+
+#file-screen.active, #unlock-screen.active {
+  display: flex; justify-content: center; align-items: flex-start;
+  min-height: 100vh; padding: 1.5rem 1rem;
+}
+.file-info {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 0.6rem 1rem; margin-bottom: 1rem;
+  font-size: 0.82rem; color: var(--text2); text-align: center;
+}
+.drop-zone {
+  border: 2px dashed var(--border); border-radius: var(--radius-lg);
+  padding: 2.5rem 1.5rem; text-align: center; color: var(--text2);
+  transition: all var(--transition); margin-bottom: 1rem; cursor: pointer;
+}
+.drop-zone.dragover { border-color: var(--accent); background: var(--accent-soft); }
+.drop-zone .icon { font-size: 2.5rem; margin-bottom: 0.75rem; }
+.drop-zone p { font-size: 0.88rem; line-height: 1.5; }
+.drop-zone input { display: none; }
+#unlock-screen .btn-block { margin-top: 0.75rem; }
+#unlock-screen .btn-block:first-of-type { margin-top: 1.5rem; }
+
+#vault-screen { max-width: 900px; margin: 0 auto; min-height: 100vh; }
+.ios-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0.7rem 1rem; border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; background: var(--bg); z-index: 10;
+}
+.ios-header .brand { font-size: 1.05rem; font-weight: 700; }
+.ios-main { padding: 1rem; }
+
+.ios-main .header-search { margin-bottom: 1rem; }
+.ios-main .search-box { width: 100%; max-width: none; height: 42px; }
+.ios-main .search-box input { width: 100%; }
+
+.ios-main .main-head { margin-bottom: 0.75rem; }
+.ios-main #page-title { font-size: 1.3rem; }
+.ios-main .main-head-right { flex-shrink: 0; }
+
+.folder-bar { margin-bottom: 0.75rem; }
+.folder-chips {
+  display: flex; gap: 0.5rem; overflow-x: auto; padding-bottom: 0.25rem;
+  scrollbar-width: thin; scrollbar-color: var(--surface3) transparent;
+}
+/* The .folder-chip base and hover/active come from the shared chip rule in the vault sheet. */
+.folder-chip-icon { margin-right: 0.3rem; }
+.folder-chip-count { color: var(--text3); font-size: 0.72rem; }
+.folder-chip.active .folder-chip-count { color: var(--accent-soft-text); }
+
+.entry-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0.85rem 1rem; cursor: pointer; transition: all var(--transition);
+}
+.entry-card:hover { background: var(--surface2); border-color: var(--border-strong); }
+.entry-card .ec-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.entry-card .name-cell { display: flex; align-items: center; gap: 0.6rem; min-width: 0; flex: 1; }
+.entry-card .name-cell .icon {
+  width: 40px; height: 40px; border-radius: var(--radius); flex-shrink: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; font-weight: 700;
+  background: var(--accent-soft); color: var(--accent-soft-text);
+}
+.entry-card .name-date { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.entry-card .name-date .name { font-weight: 600; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-card .name-date .meta { font-size: 0.78rem; color: var(--text3); }
+.entry-card .ec-preview { margin-top: 0.6rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.entry-card .ec-preview-item { display: flex; gap: 0.5rem; font-size: 0.85rem; min-width: 0; }
+.entry-card .ec-preview-label { color: var(--text3); flex-shrink: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-card .ec-preview-value { color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-card .ec-tags { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-top: 0.6rem; }
+/* The .entry-card .tag and .tag-more tooltip come from the shared rule in the vault sheet. */
+
+/* View modal: full-screen sheet on mobile */
+#view-modal { padding: 0; }
+#view-modal .modal { max-width: 100%; width: 100%; height: 100vh; max-height: 100vh; border-radius: 0; }
+
+/* Toast: centered at the bottom */
+.toast-container { left: 50%; right: auto; transform: translateX(-50%); bottom: 1rem; }

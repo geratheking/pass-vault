@@ -1,0 +1,10 @@
+.DS_Store
+.idea/
+node_modules/
+dist/
+*-lock.json
+
+# playwright / e2e artifacts
+.playwright/
+playwright-report/
+test-results/

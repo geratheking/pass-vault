@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!-- CSP: the app is fully offline - no network, no external resources. connect-src none blocks fetch/XHR/WebSocket. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Offline Data Vault</title>
+<!-- SHARED_STYLES -->
+</head>
+<body>
+
+<!-- Encrypted vault blob - travels with this file when you save/download it -->
+<script type="application/json" id="vault-encrypted-data">null</script>
+
+<!-- ===== LOGIN SCREEN ===== -->
+<div id="login-screen">
+  <div class="login-box">
+    <div class="logo">🔐</div>
+    <h1>
+      <!--FEATURE:hosted-->
+      <button id="hosted-help" class="hosted-only hosted-help" type="button" popovertarget="hosted-tip" aria-label="About the online version">?</button><!--/FEATURE:hosted-->Offline Data Vault</h1>
+      <!--FEATURE:hosted-->
+      <div id="hosted-tip" class="hosted-only hosted-tip" popover>
+        <p><b>Online version (you are here):</b> It runs only in your browser. Nothing is sent to the server.</p>
+        <p><b>Offline version:</b> Can be downloaded on your computer and used offline.</p>
+        <p>To unlock your vault later, open your vault file, not this page.</p>
+        <a class="btn btn-primary btn-sm" href="{{REPO_URL}}/releases/latest/" rel="noopener noreferrer">⬇ Download vault-generator.html</a>
+      </div>
+      <!--/FEATURE:hosted-->
+    <p id="login-hint" class="subtitle"></p>
+    <div id="login-form">
+      <div class="input-group">
+        <div class="label-row">
+          <label>Master password</label>
+          <span id="mp-counter" class="char-counter">0/8</span>
+        </div>
+        <div class="password-field">
+          <input data-input="master-password" data-keydown="login-enter" id="master-password" class="input" type="password" autocomplete="off">
+          <button data-action="pw-toggle" data-target="master-password" class="toggle-vis" type="button" tabindex="-1" title="Show / hide password">👁</button>
+        </div>
+        <div id="mp-error" class="secret-error"></div>
+      </div>
+      <div id="confirm-pw-group" class="input-group hidden">
+        <label>Confirm password</label>
+        <div class="password-field">
+          <input data-input="confirm-password" id="confirm-password" class="input" type="password" placeholder="Type it again" autocomplete="off">
+          <button data-action="pw-toggle" data-target="confirm-password" class="toggle-vis" type="button" tabindex="-1" title="Show / hide password">👁</button>
+        </div>
+        <div id="confirm-pw-error" class="secret-error"></div>
+      </div>
+      <div id="secret-key-group" class="input-group hidden">
+        <label>Secret key</label>
+        <div class="password-field">
+          <input data-input="login-secret-key" data-keydown="secret-enter" id="secret-key" type="password" class="input secret-key-input" placeholder="XXXX XXXX XXXX XXXX XXXX" autocomplete="off" spellcheck="false">
+          <button data-action="pw-toggle" data-target="secret-key" class="toggle-vis" type="button" tabindex="-1" title="Show / hide secret key">👁</button>
+        </div>
+      </div>
+      <div id="login-buttons" class="btn-row"></div>
+      <div id="login-error" class="secret-error"></div>
+    </div>
+    <p class="hint">Your data is encrypted (AES-256-GCM) with your master password + secret key and embedded in this HTML file.<br>
+      Neither the password nor the key itself is stored here - without them, data cannot be recovered.
+    </p>
+    <footer class="app-footer">Offline Data Vault v{{APP_VERSION}} · <a href="{{REPO_URL}}" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
+  </div>
+</div>
+
+<!-- ===== SECRET KEY SETUP (shown once at vault creation) ===== -->
+<div id="secret-setup-modal" class="modal-overlay">
+  <div class="modal modal-xl">
+    <div class="modal-header"><h2>🔑 Secret key</h2></div>
+    <div class="modal-body">
+      <p class="secret-warning">⚠️ This key is an additional layer of security.<br>It is <b>not stored in the file</b>. Without this key, data cannot be recovered.<br>
+        Better to store this key separately from the HTML file.
+      </p>
+      <div class="secret-mode-row">
+        <button data-action="secret-mode" data-mode="random" id="secret-mode-random" class="btn btn-secondary btn-sm active" type="button">Random key</button>
+        <button data-action="secret-mode" data-mode="custom" id="secret-mode-custom" class="btn btn-secondary btn-sm" type="button">Custom key</button>
+      </div>
+      <div id="random-secret-key-panel">
+        <div id="new-secret-display" class="secret-key-display"></div>
+        <button data-action="secret-regenerate" class="btn btn-secondary btn-sm btn-block mb-05" type="button">🔄 Another key</button>
+        <button data-action="secret-copy" class="btn btn-secondary btn-sm btn-block" type="button">📋 Copy key</button>
+      </div>
+      <div id="custom-secret-key-panel" class="hidden">
+        <div class="counter-row">
+          <span id="secret-counter" class="char-counter">0/20</span>
+        </div>
+        <input data-input="custom-secret-key" id="custom-secret-key-input" class="input secret-key-input" type="text" placeholder="XXXX XXXX XXXX XXXX XXXX" autocomplete="off" spellcheck="false">
+        <div id="secret-validation-msg" class="secret-error"></div>
+        <p class="secret-hint">Exactly 20 characters: Latin A–Z <b>(except I, O)</b> and digits <b>2–9</b>.</p>
+      </div>
+      <label class="secret-confirm-row">
+        <input data-change="secret-check" id="secret-saved-check" type="checkbox">
+        <span>I have saved the secret key in a safe place</span>
+      </label>
+    </div>
+    <div class="modal-footer">
+      <button data-action="secret-back" class="btn btn-secondary mr-auto">← Back</button>
+      <button data-action="secret-continue" id="secret-continue-btn" class="btn btn-primary" disabled>Continue</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== APP SCREEN ===== -->
+<div id="app-screen">
+  <!--FEATURE:sessionManager-->
+  <div class="session-bar"><div id="session-fill" class="fill"></div></div>
+  <!--/FEATURE:sessionManager-->
+  <div class="app-header">
+    <!--FEATURE:importExport-->
+    <button data-action="import-open" class="btn btn-secondary btn-sm" title="Restore an encrypted backup created from a vault secured by the exact same password + secret key as this one.">📥 Import JSON</button>
+    <button data-action="export" class="btn btn-secondary btn-sm" title="Download an encrypted backup of this vault - it can only be imported into a vault secured by the exact same password + secret key. Just another way to keep a reserve copy.">📤 Export JSON</button>
+    <input data-change="import" id="import-file" class="hidden" type="file" accept=".json,application/json">
+    <!--/FEATURE:importExport-->
+    <!--FEATURE:iosExport-->
+    <button data-action="ios-export" class="btn btn-secondary btn-sm" title="Download an encrypted .svault file to open in the hosted iOS viewer">📱 Export iOS</button>
+    <!--/FEATURE:iosExport-->
+    <div class="header-search">
+      <div class="search-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        <input data-input="search" id="search-input" class="input input--borderless" type="text" placeholder="Search">
+        <!--FEATURE:advancedSearch-->
+        <button data-action="adv-toggle" id="search-adv-toggle" class="btn-icon search-adv-toggle" type="button" title="Advanced search">☰</button>
+        <!--/FEATURE:advancedSearch-->
+      </div>
+      <!--FEATURE:advancedSearch-->
+      <div id="advanced-search-panel" class="advanced-search-panel hidden">
+        <div class="adv-search-row">
+          <label>In fields:</label>
+          <div id="adv-fields-checks" class="adv-checks"></div>
+        </div>
+        <div class="adv-search-row">
+          <label>Date range:</label>
+          <div class="adv-date-row">
+            <select id="adv-date-mode" data-change="adv-date" class="select"><option value="modified">Modified</option><option value="created">Created</option></select>
+            <input id="adv-date-from" data-change="adv-date" class="input" type="date" placeholder="From">
+            <input id="adv-date-to" data-change="adv-date" class="input" type="date" placeholder="To">
+          </div>
+        </div>
+        <p id="adv-date-warning" class="adv-date-warning hidden"></p>
+        <div class="adv-search-row adv-search-actions">
+          <button data-action="filters-clear-all" class="btn btn-secondary btn-sm" type="button">Clear all filters</button>
+        </div>
+      </div>
+      <!--/FEATURE:advancedSearch-->
+    </div>
+    <div class="header-actions">
+      <button data-action="settings-open" class="btn btn-secondary btn-icon-sq" title="Settings">⚙</button>
+      <button data-action="save-file" class="btn btn-primary btn-sm" title="Write changes to HTML file">Save File</button>
+      <button data-action="logout" class="btn btn-secondary btn-icon-sq" title="Lock vault">🔒</button>
+    </div>
+    <div class="status-bar">
+      <span id="file-indicator" title=""></span>
+      <span id="dirty-pill" class="dirty-pill hidden">● unsaved changes</span>
+    </div>
+  </div>
+
+  <div class="app-body">
+    <!--FEATURE:folders-->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <h3>Folders</h3>
+        <button data-action="folder-new" class="btn btn-primary btn-sm" type="button" title="New folder">Add new folder +</button>
+      </div>
+      <input data-input="folder-search" id="folder-search-input" class="input input--surface folder-search" type="text" placeholder="Search folder">
+      <div id="folder-list-container" class="folder-list"></div>
+    </aside>
+    <button data-action="sidebar-toggle" id="sidebar-toggle-btn" class="sidebar-toggle" type="button" title="Collapse sidebar">‹</button><!--/FEATURE:folders-->
+
+    <main id="main-content" class="main-content">
+      <div class="main-head">
+        <div class="main-head-left">
+          <h1 id="page-title">All entries</h1>
+          <span id="entries-count" class="count">0 entries</span>
+        </div>
+        <div class="main-head-right">
+          <!--FEATURE:sorting-->
+          <select data-change="sort" id="sort-select" class="select" title="Sort">
+            <option value="updatedAt:desc">Recently updated</option>
+            <option value="updatedAt:asc">Least recently updated</option>
+            <option value="createdAt:desc">Newest</option>
+            <option value="createdAt:asc">Oldest</option>
+            <option value="name:asc">Name A–Z</option>
+            <option value="name:desc">Name Z–A</option>
+          </select>
+          <!--/FEATURE:sorting-->
+          <button data-action="entry-new" id="add-entry-btn" class="btn btn-primary btn-sm">Add new Entry +</button>
+        </div>
+      </div>
+      <!--FEATURE:batchActions-->
+      <div id="batch-bar" class="batch-bar">
+        <label class="select-all-label"><input data-action="select-all" id="select-all-check" type="checkbox"> Select all on this page</label>
+        <span id="batch-count" class="count"></span>
+        <div class="batch-actions">
+          <!--FEATURE:folders-->
+          <select data-change="batch-move" id="batch-move-select" class="select"></select>
+          <!--/FEATURE:folders-->
+          <button data-action="batch-delete" class="btn btn-danger btn-sm">Delete 🗑</button>
+          <button data-action="batch-clear" class="btn btn-ghost btn-sm">Clear All</button>
+        </div>
+      </div>
+      <!--/FEATURE:batchActions-->
+
+      <!--FEATURE:filtering--><div id="tags-filter-bar" class="tags-filter-bar">
+        <div id="tags-filter-chips" class="tags-filter-chips"></div>
+        <input data-input="tag-search" id="tag-search-input" class="input tag-search-input" type="text" placeholder="Filter tags…" title="Show only tags matching this text (active filters stay applied)">
+        <button data-action="clear-tags" id="clear-tags-btn" class="btn btn-ghost btn-sm clear-tags-btn hidden" type="button">Clear filters</button>
+      </div>
+      <!--/FEATURE:filtering-->
+
+      <!--FEATURE:viewSettings-->
+      <div class="view-settings-bar">
+        <label class="bar-label">Preview fields:</label>
+        <div id="view-settings-chips" class="view-settings-chips"></div>
+        <span class="bar-sep"></span>
+        <button data-action="date-mode" data-mode="created" id="date-mode-created" class="view-setting-chip" type="button">Created at</button>
+        <button data-action="date-mode" data-mode="modified" id="date-mode-modified" class="view-setting-chip" type="button">Modified at</button>
+      </div>
+      <!--/FEATURE:viewSettings-->
+
+      <div id="entries-head" class="entries-head cols-0"></div>
+      <div id="entries-list" class="entries-list"></div>
+
+      <div id="pagination-footer" class="pagination-footer">
+        <span id="pagination-info" class="count"></span>
+        <div class="pagination-controls">
+          <button data-action="page-prev" id="page-prev-btn" class="btn btn-secondary btn-sm" type="button">◀</button>
+          <span id="page-numbers"></span>
+          <button data-action="page-next" id="page-next-btn" class="btn btn-secondary btn-sm" type="button">▶</button>
+        </div>
+        <div class="page-size-selector">
+          <select data-change="page-size" id="page-size-select" class="select">
+            <option value="5">5</option>
+            <option value="10" selected>10</option>
+            <option value="50">50</option>
+            <option value="-1">All</option>
+          </select>
+        </div>
+      </div>
+      <footer class="app-footer">Offline Data Vault v{{APP_VERSION}} · <a href="{{REPO_URL}}" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
+    </main>
+  </div>
+</div>
+
+<!-- ===== ENTRY MODAL ===== -->
+<div id="entry-modal" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="entry-modal-title">New entry</h2>
+      <button data-action="entry-close" class="btn-icon">✕</button>
+    </div>
+    <div class="modal-body">
+      <input id="entry-id" type="hidden">
+      <div class="form-group">
+        <label>Name</label>
+        <input id="entry-name" class="input" type="text" placeholder="e.g.: Gmail">
+        <div id="entry-name-error" class="field-length-error hidden"></div>
+      </div>
+      <div class="form-group">
+        <label>Fields (drag &amp; drop if needed)</label>
+        <div class="dynamic-fields-wrap">
+          <div id="dynamic-fields-container"></div>
+          <button data-action="field-picker-open" class="add-field-btn" type="button">＋ Add field</button>
+          <div id="field-picker" class="field-picker"></div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Tags (Enter to add)</label>
+        <div id="tags-container" class="tags-input-wrap">
+          <input data-keydown="tags" id="tags-input" class="input input--borderless" type="text" placeholder="Add tag… (comma-separated OK)">
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button data-action="entry-close" class="btn btn-secondary">Cancel</button>
+      <button data-action="entry-save" class="btn btn-primary">Save Entry</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== VIEW MODAL ===== -->
+<div id="view-modal" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="view-title">View</h2>
+      <button data-action="view-close" class="btn-icon">✕</button>
+    </div>
+    <div id="view-body" class="modal-body"></div>
+    <div class="modal-footer">
+      <button data-action="view-close" class="btn btn-secondary">Close</button>
+      <button id="view-delete-btn" class="btn btn-danger">🗑 Delete</button>
+      <button id="view-edit-btn" class="btn btn-primary">✏️ Edit</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== DISCARD UNSAVED ENTRY CHANGES ===== -->
+<div id="discard-modal" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Discard changes?</h2>
+    </div>
+    <div class="modal-body">
+      <p>This entry has unsaved changes. If you close it now, they will be lost.</p>
+    </div>
+    <div class="modal-footer">
+      <button id="discard-keep-btn" data-action="discard-keep" class="btn btn-primary">Keep editing</button>
+      <button id="discard-confirm-btn" data-action="discard-confirm" class="btn btn-danger">Discard changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== MASTER PASSWORD CONFIRM MODAL ===== -->
+<div id="mp-modal" class="modal-overlay">
+  <div class="modal modal-sm">
+    <div class="modal-header"><h2>🔐 Confirmation</h2></div>
+    <div class="modal-body">
+      <p id="mp-message" class="modal-msg mb-1">Enter master password to confirm action</p>
+      <input id="mp-input" data-keydown="mp-confirm" class="input mp-input mb-05" type="password" placeholder="Master password" autocomplete="off">
+      <div id="mp-secret-wrap" class="password-field hidden">
+        <input id="mp-secret-input" data-input="secret-format" data-keydown="mp-confirm" class="input mp-input secret-key-input" type="password" placeholder="XXXX XXXX XXXX XXXX XXXX" autocomplete="off" spellcheck="false">
+        <button data-action="pw-toggle" data-target="mp-secret-input" class="toggle-vis" type="button" tabindex="-1" title="Show / hide secret key">👁</button>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button data-action="mp-close" class="btn btn-secondary">Cancel</button>
+      <button id="mp-confirm-btn" data-action="mp-confirm" class="btn btn-primary">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== CHANGE MASTER PASSWORD MODAL ===== -->
+<div id="change-mp-modal" class="modal-overlay">
+  <div class="modal modal-md">
+    <div class="modal-header"><h2>🔑 Change master password</h2><button data-action="change-mp-close" class="btn-icon">✕</button></div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>Current master password</label>
+        <input id="change-mp-current" data-keydown="change-mp-confirm" class="input" type="password" placeholder="Current password" autocomplete="off">
+      </div>
+      <div id="change-mp-secret-group" class="form-group">
+        <label>Current secret key</label>
+        <div class="password-field">
+          <input id="change-mp-secret" data-input="secret-format" data-keydown="change-mp-confirm" class="input secret-key-input" type="password" placeholder="XXXX XXXX XXXX XXXX XXXX" autocomplete="off" spellcheck="false">
+          <button data-action="pw-toggle" data-target="change-mp-secret" class="toggle-vis" type="button" tabindex="-1" title="Show / hide secret key">👁</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>New master password</label>
+        <div class="password-field">
+          <input id="change-mp-new" data-keydown="change-mp-confirm" class="input" type="password" placeholder="Min. 8 characters" autocomplete="new-password">
+          <button data-action="pw-toggle" data-target="change-mp-new" class="toggle-vis" type="button" tabindex="-1">👁</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Repeat new password</label>
+        <input id="change-mp-confirm" data-keydown="change-mp-confirm" class="input" type="password" placeholder="Repeat password" autocomplete="new-password">
+      </div>
+      <p class="secret-hint mb-035">Secret key does not change - it is used for verification and remains the same.</p>
+      <div id="change-mp-error" class="secret-error"></div>
+    </div>
+    <div class="modal-footer">
+      <button data-action="change-mp-close" class="btn btn-secondary">Cancel</button>
+      <button id="change-mp-confirm-btn" data-action="change-mp-confirm" class="btn btn-primary">Change</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== FIRST-SAVE GUIDANCE MODAL ===== -->
+<div id="first-save-modal" class="modal-overlay">
+  <div class="modal modal-lg">
+    <div class="modal-header"><h2 id="first-save-title">Done</h2><button data-action="first-save-close" class="btn-icon">✕</button></div>
+    <div class="modal-body">
+      <p id="first-save-msg" class="modal-msg lh-16"></p>
+    </div>
+    <div id="first-save-footer" class="modal-footer">
+      <button data-action="first-save-close" class="btn btn-primary">Got it</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== IMPORT CHOICE MODAL ===== -->
+<!--FEATURE:importExport--><div id="import-modal" class="modal-overlay">
+  <div class="modal modal-md">
+    <div class="modal-header"><h2>📥 Import</h2></div>
+    <div class="modal-body">
+      <p id="import-message" class="modal-msg">How to import entries?</p>
+    </div>
+    <div class="modal-footer modal-footer-split">
+        <button data-action="import-close" class="btn btn-secondary">Cancel</button>
+      <div class="btn-group">
+        <button id="import-merge-btn" data-action="import-merge" class="btn btn-secondary">Add all</button>
+        <button id="import-replace-btn" data-action="import-replace" class="btn btn-primary">Replace all</button>
+      </div>
+    </div>
+  </div>
+</div><!--/FEATURE:importExport-->
+
+<!-- ===== SETTINGS MODAL ===== -->
+<div id="settings-modal" class="modal-overlay">
+  <div class="modal modal-lg">
+    <div class="modal-header"><h2>⚙️ Settings</h2><button data-action="settings-close" class="btn-icon">✕</button></div>
+    <div class="modal-body">
+      <div class="settings-section">
+        <h3>Security</h3>
+        <div class="settings-row">
+          <label>Auto-logout <span class="help-icon" tabindex="0" data-tooltip="Locks the vault after this long without any keyboard, mouse or touch activity.">?</span></label>
+          <select id="setting-timeout" class="select" data-change="settings-warn">
+            <option value="0">Never</option>
+            <option value="300">5 minutes</option>
+            <option value="900">15 minutes</option>
+            <option value="1800">30 minutes</option>
+            <option value="3600" selected>1 hour</option>
+            <option value="86400">24 hours</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label>Encryption strength (password) <span class="help-icon" tabindex="0" data-tooltip="PBKDF2 iterations used to derive the encryption key from your password + secret key. Higher = more secure, but slower to unlock.">?</span></label>
+          <select id="setting-iterations" class="select">
+            <option value="300000" selected>300 000</option>
+            <option value="600000">600 000</option>
+            <option value="1000000">1 000 000</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label>Change master password</label>
+          <button data-action="change-mp-open" class="btn btn-secondary btn-sm">Change</button>
+        </div>
+      </div>
+      <div class="settings-section">
+        <h3>Data</h3>
+        <div class="settings-row">
+          <label>Auto-save after inactivity <span class="help-icon" tabindex="0" data-tooltip="When a vault file is linked, your changes are saved to it once you have stopped editing for the selected time (each new change restarts the wait).">?</span></label>
+          <select id="setting-autosave" class="select" data-change="settings-warn">
+            <option value="0" selected>Off</option>
+            <option value="60">1 minute</option>
+            <option value="300">5 minutes</option>
+            <option value="3600">1 hour</option>
+          </select>
+        </div>
+        <div id="autosave-warn" class="settings-warning hidden"></div>
+        <div class="settings-row">
+          <label>Delete all data</label>
+          <button data-action="wipe" class="btn btn-danger btn-sm">🗑 Wipe</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button data-action="settings-close" class="btn btn-secondary">Cancel</button>
+      <button data-action="settings-save" class="btn btn-primary">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== TOAST CONTAINER ===== -->
+<div id="toast-container" class="toast-container"></div>
+
+<!-- ===== FOLDER MODAL ===== -->
+<!--FEATURE:folders--><div id="folder-modal" class="modal-overlay">
+  <div class="modal modal-2xl">
+    <div class="modal-header">
+      <h2 id="folder-modal-title">New Folder</h2>
+      <button data-action="folder-close" class="btn-icon">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>Folder name</label>
+        <input id="folder-name-input" class="input" type="text" placeholder="e.g. Work, Personal...">
+      </div>
+      <div id="folder-add-by-tag-wrap" class="form-group">
+        <label>Add entries by tag</label>
+        <div class="btn-group">
+          <select id="folder-tag-select" class="select flex-1"><option value="">Select tag</option></select>
+          <button data-action="folder-add-by-tag" class="btn btn-secondary btn-sm" type="button">Add Tag +</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Assign entries manually</label>
+        <input data-input="folder-assign-search" id="folder-assign-search" class="input" type="text" placeholder="Search entries by name...">
+        <div id="folder-assign-results" class="assign-results hidden"></div>
+      </div>
+      <div class="form-group">
+        <label>Assigned entries</label>
+        <div id="folder-entries-area" class="entries-scroll"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button data-action="folder-close" class="btn btn-secondary">Cancel</button>
+      <button data-action="folder-save" class="btn btn-primary">Save Folder</button>
+    </div>
+  </div>
+</div><!--/FEATURE:folders-->
+
+<!-- ===== FOLDER DELETE CHOICE (folder with entries) ===== -->
+<!--FEATURE:folders--><div id="folder-delete-modal" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="folder-delete-title">Delete folder</h2>
+      <button data-action="folder-delete-close" class="btn-icon">✕</button>
+    </div>
+    <div class="modal-body">
+      <p id="folder-delete-message"></p>
+    </div>
+    <div class="modal-footer">
+      <button data-action="folder-delete-close" class="btn btn-secondary">Cancel</button>
+      <button id="folder-delete-keep-btn" data-action="folder-delete-keep" class="btn btn-secondary">Delete folder only</button>
+      <button id="folder-delete-all-btn" data-action="folder-delete-all" class="btn btn-danger">Delete folder and entries</button>
+    </div>
+  </div>
+</div><!--/FEATURE:folders-->
+
+</body>
+</html>

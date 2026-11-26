@@ -1,0 +1,1302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!-- CSP: the app is fully offline - no network, no external resources. connect-src none blocks fetch/XHR/WebSocket. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Offline Data Vault</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  color-scheme: dark;
+  --bg: #000000; --surface: #0f0f0f; --surface2: #171717; --surface3: #1f1f1f;
+  --border: #2a2a2a; --border-strong: #3a3a3a;
+  --text: #f8f8f8; --text2: #a8a8a8; --text3: #727272;
+  /* Accent color: IBM Carbon blue */
+  --accent: #0f62fe; --accent2: #0f62fe; --accent-hover: #0043ce;
+  --accent-soft: #1667e933; --accent-soft-text: #689cf1; --selected-bg: #031532;
+  --danger: #fa4d56; --danger2: #dc2626; --success: #42be65; --warning: #f1c21b;
+  --radius-sm: 6px; --radius: 8px; --radius-md: 12px; --radius-lg: 16px; --radius-pill: 999px;
+  --shadow: 0 16px 48px rgba(0,0,0,0.6); --transition: 0.15s ease;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+  /* Custom select arrow: Opera/Chromium repaint the native arrow gray on hover.
+     URL-encoded so it is safe inside url() in every browser. */
+  --select-arrow: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='10'%20height='6'%20viewBox='0%200%2010%206'%3E%3Cpath%20d='M1%201l4%204%204-4'%20fill='none'%20stroke='%23a8a8a8'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html { font-size: 15px; }
+body {
+  font-family: var(--font);
+  background: var(--bg); color: var(--text); min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+button { cursor: pointer; font-family: inherit; }
+input, textarea, select { font-family: inherit; }
+
+/* Selects: hide the native arrow (Opera/Chromium repaint it gray on hover) and draw our own.
+   The -webkit prefix covers older Safari; color-scheme: dark darkens the popup in Chromium/Firefox. */
+select {
+  -webkit-appearance: none; appearance: none;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  background-size: 10px 6px;
+  cursor: pointer;
+}
+/* Firefox paints the dropdown list from option colors, so pin them to the theme.
+   Harmless in Chromium, which uses color-scheme. */
+select option { background-color: var(--surface2); color: var(--text); }
+
+/* Shared bases: one definition per control type. Context classes add only padding,
+   font-size and width, so the ~15 input and 6 select styles don't repeat the box. */
+.input {
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); outline: none; transition: border-color var(--transition);
+}
+.input:focus { border-color: var(--accent); }
+.input--surface { background: var(--surface2); }
+.input--borderless { background: transparent; border: none; }
+/* Select base: the box only; each context sets its own background, padding and font-size. */
+.select {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); outline: none; cursor: pointer;
+}
+.select:focus { border-color: var(--accent); }
+
+#login-screen {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 100vh; width: 100%; padding: 1rem;
+}
+.login-box {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 2.5rem; width: 100%; max-width: 420px;
+  box-shadow: var(--shadow); text-align: center;
+}
+.login-box .logo { font-size: 3rem; margin-bottom: 0.5rem; }
+.login-box h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+.login-box .subtitle { color: var(--text2); font-size: 0.85rem; margin-bottom: 2rem; text-align: left }
+.login-box .input-group { margin-bottom: 1rem; text-align: left; }
+.login-box label { display: block; font-size: 0.8rem; color: var(--text2); margin-bottom: 0.35rem; }
+/* The box (background, border, radius, color, outline, focus) comes from the shared .input base. */
+.login-box input[type="password"],
+.login-box input[type="text"] {
+  width: 100%; padding: 0.7rem 1rem; font-size: 0.95rem;
+}
+.login-box .password-field input { padding-right: 2.8rem; }
+.login-box .btn-row { display: flex; gap: 0.75rem; margin-top: 1.5rem; }
+.login-box .btn-row button { flex: 1; }
+.login-box .hint { font-size: 0.75rem; color: var(--text3); margin-top: 1.5rem; line-height: 1.5; }
+.crypto-error { color: var(--danger); font-size: 0.9rem; line-height: 1.5; text-align: left; }
+.secret-key-display {
+  font-family: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+  font-size: 1.05rem; letter-spacing: 0.12em; text-align: center;
+  background: var(--bg); border: 1px dashed var(--accent); border-radius: var(--radius);
+  padding: 1rem; margin: 1rem 0; word-break: break-all; color: var(--accent);
+  user-select: all;
+}
+.secret-warning { font-size: 0.82rem; color: var(--warning); line-height: 1.5; margin-bottom: 1rem; }
+.secret-confirm-row { display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.82rem; color: var(--text2); margin: 1rem 0; text-align: left; }
+.secret-confirm-row input { margin-top: 0.2rem; flex-shrink: 0; }
+.secret-mode-row { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.secret-mode-row .btn.active { background: var(--accent2); color: #fff; border-color: var(--accent2); }
+.secret-hint { font-size: 0.75rem; color: var(--text3); line-height: 1.5; margin-top: 0.35rem; }
+.secret-error { font-size: 0.78rem; color: var(--danger); margin-top: 0.35rem; min-height: 1.2em; }
+/* Inline length-limit error under an entry-modal field; hidden until the value is over the cap. */
+.field-length-error { font-size: 0.78rem; color: var(--danger); margin-top: 0.35rem; }
+
+.btn {
+  padding: 0.6rem 1.2rem; border: 1px solid transparent; border-radius: var(--radius);
+  font-size: 0.85rem; font-weight: 600; transition: all var(--transition);
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+}
+.btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-primary:disabled { background: var(--surface3); border-color: var(--border); color: var(--text3); cursor: default; }
+.btn-secondary { background: var(--surface3); color: var(--text); border-color: var(--border); }
+.btn-secondary:hover { background: #2a2a2a; border-color: var(--border-strong); }
+.btn-danger { background: var(--danger2); color: #fff; border-color: var(--danger2); }
+.btn-danger:hover { background: #ef4444; border-color: #ef4444; }
+.btn-danger:disabled { background: var(--surface3); color: var(--text3); border-color: var(--border); cursor: default; }
+.btn-ghost { background: transparent; color: var(--text2); border: none; }
+.btn-ghost:hover { color: var(--text); }
+.btn-sm { padding: 0.35rem 0.7rem; font-size: 0.78rem; }
+.btn-icon {
+  width: 34px; height: 34px; padding: 0; border-radius: var(--radius);
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 1px solid transparent; color: var(--text2);
+  font-size: 1rem; transition: all var(--transition);
+}
+.btn-icon:hover { background: var(--surface2); color: var(--text); border-color: var(--border); }
+
+#app-screen { display: none; width: 100%; padding: 1rem; }
+.app-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 1rem 0; border-bottom: 1px solid var(--border); margin-bottom: 1rem;
+  flex-wrap: wrap; gap: 0.75rem;
+}
+.header-actions { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.search-box {
+  display: flex; align-items: center; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 0 0.75rem; gap: 0.5rem;
+}
+/* The box comes from the shared .input base; input--borderless removes the border and background. */
+.search-box input {
+  padding: 0.55rem 0; font-size: 0.85rem; width: 180px;
+}
+.search-box input::placeholder { color: var(--text3); }
+.search-box svg { color: var(--text3); flex-shrink: 0; }
+
+.toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;
+}
+.toolbar .count { font-size: 0.8rem; color: var(--text3); }
+
+/* Static columns (check/name/tags/actions) keep a constant width; preview columns are the only
+   flexible ones (minmax(150px, 1fr)). The spacer track is always in the DOM: it absorbs free space
+   when no preview is selected, and is 0 wide otherwise. */
+.entries-head, .entry-row {
+  display: grid;
+  grid-template-columns: 28px 300px 1fr 150px 110px;
+  column-gap: 0.75rem;
+  align-items: center;
+}
+.entries-head.cols-1, .entry-row.cols-1 {
+  grid-template-columns: 28px 300px minmax(150px, 1fr) 0 150px 110px;
+}
+.entries-head.cols-2, .entry-row.cols-2 {
+  grid-template-columns: 28px 300px minmax(150px, 1fr) minmax(150px, 1fr) 0 150px 110px;
+}
+
+/* One width floor for the whole main column (bars + table): rows keep their designed width
+   and scroll horizontally inside .main-content when it is narrower. */
+.main-content > *, .entry-row { min-width: 1000px; }
+
+.entries-head {
+  padding: 0 0.85rem 0.45rem;
+  font-size: 0.7rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text3);
+}
+.entries-head .eh-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.entry-row {
+  padding: 0.7rem 0.85rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  cursor: pointer; transition: background var(--transition), border-color var(--transition);
+}
+.entry-row:hover { background: var(--surface2); border-color: var(--border-strong); }
+.entry-row.selected { background: var(--selected-bg); border-color: var(--accent); }
+.entry-row .grid-cell { min-width: 0; }
+.entry-row .check-cell { display: flex; align-items: center; }
+.entry-row .name-cell { display: flex; align-items: center; gap: 0.6rem; }
+.entry-row .name-cell .icon {
+  width: 40px; height: 40px; border-radius: var(--radius); flex-shrink: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; font-weight: 700;
+  background: var(--accent-soft); color: var(--accent-soft-text);
+}
+.entry-row .name-date { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.entry-row .name-date .name { font-weight: 600; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-row .name-date .meta { font-size: 0.78rem; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-row .preview-cell { font-size: 0.88rem; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A newly added preview column flashes for 1 second (from the view-settings toggle). */
+@keyframes col-flash { from { background-color: rgba(15, 98, 254, 0.35); } to { background-color: transparent; } }
+.col-flash { animation: col-flash 1s ease-out; border-radius: var(--radius-sm); }
+.entry-row .tags-cell { display: flex; align-items: center; gap: 0.35rem; cursor: default; }
+/* Entry tags and the "+N" tooltip, shared by the vault row (.entry-row) and the iOS card
+   (.entry-card); one definition so the two sheets can't drift apart. */
+.entry-row .tag, .entry-card .tag {
+  font-size: 0.72rem; padding: 0.2rem 0.6rem; border-radius: var(--radius-pill);
+  background: var(--accent-soft); color: var(--accent-soft-text);
+  white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+.entry-row .tag-more, .entry-card .tag-more { position: relative; cursor: default; flex-shrink: 0; }
+.entry-row .tag-more::after, .entry-card .tag-more::after {
+  content: attr(data-tip);
+  position: absolute; bottom: calc(100% + 8px); right: 0;
+  background: var(--surface3); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  padding: 0.5rem 0.7rem; font-size: 0.75rem; line-height: 1.5; color: var(--text);
+  white-space: pre-line; width: max-content; max-width: 260px;
+  box-shadow: var(--shadow); z-index: 100;
+  opacity: 0; pointer-events: none; transition: opacity 0.12s ease;
+}
+.entry-row .tag-more:hover::after, .entry-card .tag-more:hover::after { opacity: 1; }
+.entry-row .actions-cell { display: flex; gap: 0.15rem; justify-content: flex-end; opacity: 0; transition: opacity var(--transition); }
+.entry-row:hover .actions-cell { opacity: 1; }
+.entry-row .actions-cell .btn-icon { width: 30px; height: 30px; font-size: 0.85rem; }
+
+.empty-state {
+  text-align: center; padding: 3rem 1rem; color: var(--text3);
+}
+.empty-state .icon { font-size: 3rem; margin-bottom: 1rem; }
+.empty-state p { font-size: 0.9rem; margin-bottom: 1rem; }
+
+.modal-overlay {
+  display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+  z-index: 1000; align-items: center; justify-content: center; padding: 1rem;
+  backdrop-filter: blur(4px);
+}
+.modal-overlay.active { display: flex; }
+/* MP confirm and change-MP must stack above the modal that opened them (e.g. Settings);
+   with the same z-index, DOM order would win. */
+#mp-modal, #change-mp-modal, #discard-modal { z-index: 1100; }
+.search-adv-toggle.active { color: var(--accent); position: relative; }
+.search-adv-toggle.active::after {
+  content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--accent);
+}
+.adv-date-warning { color: var(--warning); font-size: 0.78rem; margin: 0.25rem 0 0; }
+.adv-search-actions { justify-content: flex-end; }
+/* Entry modal: saving an incomplete entry flashes the blocking field (saveEntry → flagBlocker). */
+.save-blocker { animation: saveBlockerFlash 1.6s ease; border-radius: var(--radius); }
+@keyframes saveBlockerFlash {
+  0%, 60% { box-shadow: 0 0 0 2px var(--danger); }
+  100% { box-shadow: 0 0 0 2px transparent; }
+}
+[data-action="entry-save"].is-incomplete { opacity: 0.75; }
+.modal {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  width: 100%; max-width: var(--modal-max-width, 560px); max-height: 90vh; overflow-y: auto;
+  box-shadow: var(--shadow); animation: modalIn 0.2s ease;
+}
+.modal-sm { --modal-max-width: 380px; }
+.modal-md { --modal-max-width: 400px; }
+.modal-lg { --modal-max-width: 440px; }
+.modal-xl { --modal-max-width: 460px; }
+.modal-2xl { --modal-max-width: 500px; }
+.modal-body label { color: var(--text2); }
+@keyframes modalIn { from { opacity: 0; transform: scale(0.95) translateY(10px); } to { opacity: 1; transform: none; } }
+.modal-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 1.2rem 1.5rem; border-bottom: 1px solid var(--border);
+}
+/* Titles show entry names (up to 255 chars, possibly without spaces). They shrink and break
+   anywhere instead of stretching the dialog: 3-line cap, ellipsis, full name in the tooltip.
+   The close button never shrinks. */
+.modal-header h2 {
+  font-size: 1.1rem; font-weight: 700; min-width: 0; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+.modal-header > .btn-icon { flex-shrink: 0; }
+.modal-body { padding: 1.5rem; }
+.modal-footer {
+  display: flex; justify-content: flex-end; gap: 0.75rem;
+  padding: 1rem 1.5rem; border-top: 1px solid var(--border);
+}
+.form-group { margin-bottom: 1rem; }
+.form-group label { display: block; font-size: 0.78rem; color: var(--text2); font-weight: 500; }
+/* The box (background, border, radius, color, outline, focus)
+   comes from the shared .input / .select bases. */
+.form-group input, .form-group textarea {
+  width: 100%; padding: 0.6rem 0.85rem; font-size: 0.88rem;
+}
+.form-group select {
+  width: 100%; padding: 0.6rem 0.85rem; padding-right: 2.2rem; font-size: 0.88rem;
+  background-color: var(--bg);
+}
+.form-group textarea { resize: vertical; min-height: 70px; }
+.form-group .row { display: flex; gap: 0.75rem; }
+.form-group .row > * { flex: 1; }
+.password-field { position: relative; }
+.password-field input { padding-right: 2.8rem; }
+.password-field .toggle-vis {
+  position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%);
+  background: none; border: none; color: var(--text3); cursor: pointer; padding: 0.2rem;
+  font-size: 1rem;
+}
+.password-field .toggle-vis:hover { color: var(--text); }
+.multiline-mask-wrap .toggle-vis { top: 0.6rem; transform: none; }
+.field-masked-blur { filter: blur(6px); user-select: none; transition: filter 0.15s ease; }
+.tags-input-wrap {
+  display: flex; flex-wrap: wrap; gap: 0.3rem; padding: 0.3rem 0.5rem;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  min-height: 38px; align-items: center;
+}
+.tags-input-wrap .tag {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  font-size: 0.78rem; padding: 0.25rem 0.6rem; border-radius: var(--radius-pill);
+  background: var(--accent-soft); color: var(--accent-soft-text);
+}
+.tags-input-wrap .tag button {
+  background: none; border: none; color: var(--accent-soft-text); cursor: pointer;
+  font-size: 0.85rem; padding: 0; line-height: 1;
+}
+.tags-input-wrap .tag button:hover { color: #fff; }
+/* The box comes from the shared .input base; input--borderless removes the border and background. */
+.tags-input-wrap input {
+  font-size: 0.82rem; flex: 1; min-width: 80px; padding: 0.2rem 0;
+}
+.password-strength { height: 3px; border-radius: 99px; margin-top: 0.4rem; transition: all 0.3s; }
+.password-strength-bar { height: 100%; border-radius: 99px; transition: all 0.3s; }
+
+.session-bar {
+  position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 999;
+  background: var(--surface2);
+}
+.session-bar .fill {
+  height: 100%; background: var(--accent); transition: width 1s linear;
+  border-radius: 0 99px 99px 0;
+}
+
+.toast-container { position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 2000; display: flex; flex-direction: column; gap: 0.5rem; }
+.toast {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0.7rem 1rem; font-size: 0.82rem; color: var(--text);
+  box-shadow: var(--shadow); animation: toastIn 0.3s ease;
+  display: flex; align-items: center; gap: 0.5rem;
+}
+@keyframes toastIn { from { opacity: 0; transform: translateX(20px); } }
+.toast.success { border-left: 3px solid var(--success); }
+.toast.error { border-left: 3px solid var(--danger); }
+.toast.info { border-left: 3px solid var(--accent); }
+.folder-move-hint { color: var(--text3); font-size: 0.75rem; }
+.toast .toast-link { margin-left: 0.5rem; color: var(--accent); white-space: nowrap; text-decoration: underline; }
+
+.view-field { margin-bottom: 1rem; }
+.view-field .view-label { font-size: 0.72rem; color: var(--text3); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.3rem; }
+.view-field .view-value {
+  font-size: 0.95rem; color: var(--text); word-break: break-all;
+  background: var(--bg); padding: 0.6rem 0.85rem; border-radius: var(--radius);
+  border: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+}
+.view-field .view-value > span { min-width: 0; }
+.view-field .view-value.view-value-multiline { white-space: pre-wrap; }
+.view-field .view-value.view-value-muted { font-size: 0.82rem; color: var(--text3); }
+.view-field .view-value .view-value-actions { display: inline-flex; gap: 0.1rem; flex-shrink: 0; margin-left: auto; }
+/* The copy and reveal buttons are the same control, so they share one definition. */
+.view-field .view-value .copy-btn, .view-field .view-value .reveal-btn {
+  background: none; border: none; color: var(--text3); cursor: pointer; font-size: 0.85rem;
+  flex-shrink: 0; padding: 0.2rem;
+}
+.view-field .view-value .copy-btn:hover, .view-field .view-value .reveal-btn:hover { color: var(--accent); }
+.view-field .view-value .masked-sensitive {
+  filter: blur(6px); user-select: none; transition: filter 0.15s ease;
+}
+.view-field .view-value .masked-sensitive.revealed { filter: none; user-select: text; }
+
+.view-field .view-value a.view-link { color: var(--accent); text-decoration: underline; word-break: break-all; }
+.view-field .view-value a.view-link:hover { color: var(--text); }
+/* While masked (encrypted) the link is not clickable; reveal it first. */
+.masked-sensitive:not(.revealed) a.view-link { pointer-events: none; }
+
+.settings-section { margin-bottom: 1.5rem; }
+.settings-section h3 { font-size: 0.9rem; margin-bottom: 0.75rem; color: var(--text2); }
+.settings-row { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0; gap: 0.75rem; }
+.settings-row label { font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.4rem; }
+.help-icon {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 1.05rem; height: 1.05rem; border-radius: 50%;
+  border: 1px solid var(--border-strong); color: var(--text3);
+  font-size: 0.68rem; font-weight: 600; line-height: 1; cursor: help;
+  transition: color var(--transition), border-color var(--transition);
+}
+.help-icon:hover, .help-icon:focus { color: var(--accent); border-color: var(--accent); outline: none; }
+.help-tip {
+  position: fixed; z-index: 2000; max-width: 260px;
+  background: var(--surface3); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); padding: 0.5rem 0.7rem;
+  font-size: 0.75rem; line-height: 1.5; text-align: left;
+  box-shadow: var(--shadow);
+  opacity: 0; visibility: hidden; transition: opacity 0.12s ease;
+  pointer-events: none;
+}
+.help-tip.active { opacity: 1; visibility: visible; }
+/* The box (border, radius, color, outline, cursor, focus) comes from the shared .select base. */
+.settings-row select, .settings-row input {
+  background-color: var(--bg); padding: 0.4rem 0.6rem; font-size: 0.82rem;
+}
+.settings-row select { padding-right: 1.9rem; }
+.settings-warning {
+  font-size: 0.78rem; color: var(--warning); line-height: 1.5;
+  background: rgba(241, 194, 27, 0.08); border: 1px solid rgba(241, 194, 27, 0.35);
+  border-radius: var(--radius); padding: 0.5rem 0.7rem; margin: 0.25rem 0 0.5rem;
+}
+
+@media (min-width: 768px) {
+  #view-modal { justify-content: flex-end; padding: 0; background: rgba(0,0,0,0.35); }
+  #view-modal .modal {
+    max-width: 440px; width: 440px; height: 100vh; max-height: 100vh;
+    border-radius: 0; border-top: none; border-right: none; border-bottom: none;
+    animation: slideInRight 0.2s ease; display: flex; flex-direction: column;
+  }
+  #view-modal .modal-body { flex: 1; }
+}
+@keyframes slideInRight { from { transform: translateX(100%); } to { transform: none; } }
+
+@media (max-width: 600px) {
+  .modal { max-width: 100%; margin: 0.5rem; }
+  .login-box { padding: 1.5rem; }
+}
+
+.field-row {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0.85rem; margin-bottom: 0.85rem;
+}
+.field-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; }
+.field-head-spacer { flex: 1; }
+/* The box comes from the shared .input base. */
+.field-row .field-label-input {
+  width: 150px; flex-shrink: 0; font-size: 0.85rem; padding: 0.35rem 0.6rem;
+}
+.field-type-badge {
+  font-size: 0.8rem; color: var(--text); background: var(--surface3);
+  padding: 0.3rem 0.7rem; border-radius: var(--radius); white-space: nowrap; font-weight: 600;
+}
+.field-row .field-enc-toggle {
+  font-size: 0.82rem; color: var(--text2); display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; line-height: 1;
+}
+.field-row .field-enc-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+.field-del-btn { width: 34px; height: 34px; font-size: 1rem; color: var(--danger); }
+.field-del-btn:hover { background: rgba(250,77,86,0.12); color: var(--danger); border-color: transparent; }
+.field-eye-btn { width: 34px; height: 34px; font-size: 1rem; color: var(--text3); }
+.field-eye-btn:hover { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+/* The box comes from the shared .input base. */
+.field-value-input {
+  width: 100%; padding: 0.6rem 0.85rem; font-size: 0.9rem;
+}
+.date-field-wrap { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.date-field-wrap .field-value-input { flex: 1; min-width: 140px; }
+.date-field-wrap .password-field { flex: 1; min-width: 140px; }
+.date-field-wrap .field-time-input { flex: 0 1 auto; width: 96px; min-width: 0; }
+.field-row .field-time-check { font-size: 0.72rem; color: var(--text3); display: flex; align-items: center; gap: 0.3rem; flex-shrink: 0; }
+.field-row .field-time-check input { width: auto; }
+.add-field-btn {
+  width: 100%; padding: 0.7rem; background: transparent; border: 1px dashed var(--border-strong);
+  border-radius: var(--radius); color: var(--accent-soft-text); font-size: 0.9rem; font-weight: 600; cursor: pointer;
+  transition: all var(--transition);
+}
+.add-field-btn:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-soft-text); }
+.field-picker {
+  display: none; padding: 0.4rem; z-index: 2000;
+  background: var(--surface2); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  max-height: 300px; overflow-y: auto; box-shadow: var(--shadow);
+}
+.field-picker button { width: 100%; justify-content: flex-start; margin-bottom: 0.25rem; }
+.field-picker button:last-child { margin-bottom: 0; }
+.dynamic-fields-wrap { position: relative; }
+.field-drag-handle { display: inline-flex; align-items: center; cursor: grab; color: var(--text3); padding: 0 0.1rem; }
+.field-drag-handle:hover { color: var(--text2); }
+.field-drag-handle:active { cursor: grabbing; }
+.field-row { transition: box-shadow var(--transition), opacity var(--transition); }
+.field-row.dragging { opacity: 0.35; }
+.field-row.drag-over { box-shadow: inset 0 3px 0 0 var(--accent); }
+.tbl { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.tbl-head, .tbl-row { display: grid; }
+.tbl-head { background: var(--surface3); }
+.tbl-row { border-top: 1px solid var(--border); }
+.tbl-hcell { display: flex; align-items: center; border-right: 1px solid var(--border); }
+.tbl-row .tbl-cell-input { border-right: 1px solid var(--border); }
+/* The box comes from the shared .input base; input--borderless removes the border and background. */
+.tbl .tbl-col-input, .tbl .tbl-cell-input {
+  width: 100%; min-width: 0; border-radius: 0; padding: 0.5rem 0.6rem; font-size: 0.82rem;
+}
+.tbl .tbl-col-input { font-weight: 600; }
+.tbl .tbl-col-input:focus, .tbl .tbl-cell-input:focus { background: var(--bg); box-shadow: inset 0 0 0 1px var(--accent); }
+.tbl-x {
+  border: none; background: transparent; color: var(--text3); cursor: pointer;
+  font-size: 0.7rem; width: 34px; align-self: stretch; opacity: 0.4;
+}
+.tbl-x:hover { color: var(--danger); opacity: 1; }
+.tbl-row:hover .tbl-x { opacity: 0.75; }
+.tbl-addcol { border: none; background: transparent; color: var(--text3); cursor: pointer; font-size: 0.85rem; width: 34px; }
+.tbl-addcol:hover { color: var(--text); }
+.tbl-addrow {
+  width: 100%; border: none; border-top: 1px solid var(--border); background: var(--surface2);
+  color: var(--accent-soft-text); font-size: 0.82rem; font-weight: 600; padding: 0.5rem; cursor: pointer;
+}
+.tbl-addrow:hover { background: var(--surface3); }
+.bip39-controls { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; }
+.bip39-controls-label { font-size: 0.82rem; color: var(--text2); }
+.bip39-controls .bip39-eye { background: none; border: none; color: var(--text3); cursor: pointer; font-size: 1rem; padding: 0.2rem; flex-shrink: 0; }
+.bip39-controls .bip39-eye:hover { color: var(--accent); }
+.bip39-status { margin-left: auto; font-size: 0.8rem; color: var(--text3); font-variant-numeric: tabular-nums; }
+.bip39-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem 0.6rem; }
+.bip39-cell { display: flex; align-items: center; gap: 0.4rem; }
+.bip39-num { width: 1.5rem; text-align: right; color: var(--text3); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+/* The box comes from the shared .input base. */
+.bip39-word-input {
+  flex: 1; min-width: 0; padding: 0.45rem 0.6rem; font-size: 0.85rem;
+}
+.view-table { border-collapse: collapse; width: 100%; }
+.view-table th, .view-table td { border: 1px solid var(--border); padding: 0.35rem 0.5rem; font-size: 0.82rem; text-align: left; }
+.view-table th { background: var(--surface3); }
+
+h1 { font-weight: 600; }
+/* The box (border, radius, color, outline, cursor, focus) comes from the shared .select base. */
+.select {
+  background-color: var(--surface2); padding: 0.5rem 0.7rem; padding-right: 2rem; font-size: 0.82rem;
+}
+
+/* App shell width: fits the viewport down to narrow widths (wide rows scroll inside
+   .main-content, no page-level h-scroll); above 1600px the content stops stretching,
+   capped at 1600px and centered. */
+#app-screen { padding: 0; min-height: 100vh; max-width: 1600px; margin-inline: auto; display: flex; flex-direction: column; }
+.app-header {
+  display: flex; align-items: center; gap: 1rem; flex-wrap: nowrap; margin: 0;
+  padding: 0.6rem 1rem; border-bottom: 1px solid var(--border);
+}
+.status-bar { display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; gap: 0.1rem; padding: 0.3rem 1rem; }
+.dirty-pill { font-size: 0.72rem; color: var(--warning); white-space: nowrap; }
+#file-indicator {
+  font-size: 0.72rem; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; max-width: 240px;
+}
+.header-search { flex: 1 1 auto; display: flex; justify-content: center; position: relative; }
+.app-header .search-box {
+  width: 100%; max-width: 520px; height: 40px; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 0 0.75rem;
+}
+.app-header .search-box:focus-within { border-color: var(--border-strong); }
+.app-header .search-box input { width: 100%; font-size: 0.9rem; }
+.header-actions { display: flex; flex: 0 0 auto; gap: 0.6rem; align-items: center; flex-wrap: nowrap; }
+.btn-icon-sq { width: 40px; height: 40px; padding: 0; }
+.advanced-search-panel {
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  width: min(520px, 90vw); background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: 1rem; z-index: 50; box-shadow: var(--shadow); text-align: left;
+}
+.adv-search-row { margin-bottom: 0.75rem; }
+.adv-search-row > label { display: block; font-size: 0.75rem; color: var(--text2); margin-bottom: 0.4rem; }
+.adv-checks label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; padding: 0.15rem 0; }
+.adv-date-row { display: flex; gap: 0.5rem; align-items: center; }
+/* The box comes from the shared .input / .select bases. */
+.adv-date-row input, .adv-date-row select {
+  flex: 1; background-color: var(--bg); padding: 0.45rem 0.5rem; font-size: 0.82rem;
+}
+.adv-date-row select { padding-right: 1.9rem; }
+
+.app-body { display: flex; flex: 1; min-height: 0; position: relative; }
+/* Minimum supported width is 1280px with the sidebar open: sidebar 236 + border 1 +
+   main padding 22.5 + the 1000px content floor = 1259.5px, which fits 1280 even with a
+   ~17px Windows scrollbar. Below 1280 the sidebar auto-collapses (folders.js). */
+.sidebar {
+  width: 236px; flex: 0 0 236px; border-right: 1px solid var(--border);
+  padding: 1rem; overflow-y: auto; overflow-x: hidden; background: var(--bg);
+}
+.sidebar.collapsed { width: 0; flex-basis: 0; padding: 0; border-right: none; overflow: visible; }
+.sidebar.collapsed > *:not(.sidebar-toggle) { display: none; }
+.sidebar-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; gap: 0.5rem; }
+.sidebar-header h3 { font-size: 1.15rem; font-weight: 600; }
+/* The box comes from the shared .input base; input--surface sets the --surface2 background. */
+.folder-search {
+  width: 100%; margin-bottom: 0.75rem; padding: 0.55rem 0.7rem; font-size: 0.85rem;
+}
+.folder-list { display: flex; flex-direction: column; gap: 0.2rem; }
+.folder-sidebar-item {
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.6rem; border-radius: var(--radius);
+  cursor: pointer; color: var(--text2); font-size: 0.9rem;
+}
+.folder-sidebar-item:hover { background: var(--surface2); color: var(--text); }
+.folder-sidebar-item.active { background: var(--surface3); color: var(--text); }
+.folder-sidebar-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The batch "Move to folder" select would otherwise grow to the longest folder name and push
+   the whole batch bar sideways. Long names are ellipsized; the open list shows them in full. */
+#batch-move-select { width: 200px; max-width: 200px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.folder-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-sidebar-count { color: var(--text3); font-size: 0.82rem; }
+.folder-sidebar-actions { display: none; gap: 0.15rem; }
+.folder-sidebar-item:hover .folder-sidebar-actions { display: flex; }
+.folder-entry-item .btn-icon { width: 24px; height: 24px; font-size: 0.7rem; }
+.folder-sidebar-actions .btn-icon { width: 22px; height: 22px; font-size: 0.65rem; }
+.folder-sidebar-actions .btn-icon.danger { color: var(--danger); }
+.empty-note { font-size: 0.82rem; color: var(--text3); }
+.folder-empty-note { font-size: 0.75rem; color: var(--text3); padding: 0.5rem 0.75rem; }
+.sidebar-toggle {
+  position: absolute; top: 50%; left: 224px; transform: translateY(-50%); /* centered on the 236px sidebar border */
+  width: 24px; height: 44px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface3); color: var(--text2); display: flex; align-items: center; justify-content: center;
+  z-index: 6; transition: left var(--transition);
+}
+.sidebar-toggle:hover { color: var(--text); }
+.sidebar.collapsed ~ .sidebar-toggle { left: 0; }
+
+/* Main: horizontal scroll container for the list when rows are wider than the space
+   (narrow viewport + open sidebar); no effect when everything fits. */
+.main-content { flex: 1; min-width: 0; padding: 1.25rem 0.75rem; display: flex; flex-direction: column; overflow-x: auto; }
+.main-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.main-head-left { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
+#page-title { font-size: 1.55rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-title-folder {
+  background: none; border: none; padding: 0;
+  font: inherit; color: var(--text); letter-spacing: inherit;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+  cursor: pointer; transition: color var(--transition);
+}
+.page-title-folder:hover, .page-title-folder:focus-visible { color: var(--accent-soft-text); }
+#entries-count { color: var(--text3); font-size: 0.85rem; }
+.main-head-right { display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; }
+
+.tags-filter-bar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: nowrap; margin-bottom: 1rem; flex-shrink: 0; }
+/* Many tags stay on a single row and scroll horizontally instead of wrapping. */
+.tags-filter-chips { display: flex; gap: 0.5rem; flex-wrap: nowrap; overflow-x: auto; min-width: 0; scrollbar-width: thin; scrollbar-color: var(--surface3) transparent; }
+.tag-search-input { width: 140px; flex-shrink: 0; background-color: var(--surface2); padding: 0.35rem 0.6rem; font-size: 0.8rem; }
+.tag-search-empty { font-size: 0.78rem; color: var(--text3); white-space: nowrap; }
+.view-settings-bar {
+  display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem;
+  flex-wrap: nowrap; flex-shrink: 0; overflow-x: auto;
+  scrollbar-width: thin; scrollbar-color: var(--surface3) transparent;
+}
+.view-settings-chips { display: flex; gap: 0.5rem; flex-wrap: nowrap; }
+.bar-sep { width: 1px; height: 18px; background: var(--border); flex-shrink: 0; }
+/* Chip base, shared by the tag filter, the view-settings toggle and the iOS folder bar.
+   Context classes only override padding, font-size and background. */
+.tag-chip, .view-setting-chip, .folder-chip {
+  padding: 0.3rem 0.75rem; border-radius: var(--radius-pill); font-size: 0.8rem; cursor: pointer;
+  background: transparent; border: 1px solid var(--border); color: var(--text2);
+  white-space: nowrap; flex-shrink: 0;
+}
+.tag-chip:hover, .view-setting-chip:hover, .folder-chip:hover { border-color: var(--border-strong); color: var(--text); }
+.tag-chip.active, .view-setting-chip.active, .folder-chip.active { background: var(--accent-soft); border-color: transparent; color: var(--accent-soft-text); }
+.view-setting-chip { padding: 0.25rem 0.65rem; font-size: 0.75rem; background: var(--surface2); }
+.folder-chip { padding: 0.35rem 0.8rem; background: var(--surface2); }
+
+.batch-bar {
+  display: flex; align-items: center; gap: 1rem; padding: 0.6rem 0.9rem; margin-bottom: 1rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.batch-bar.has-selection { border-color: var(--accent); }
+.select-all-label { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--text); cursor: pointer; }
+.select-all-label input, .row-select { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+/* Enlarge the row checkbox's clickable area without changing its visual size. */
+.row-select { position: relative; }
+.row-select::before { content: ""; position: absolute; inset: -12px; }
+#batch-count { color: var(--text2); font-size: 0.82rem; }
+.batch-actions { margin-left: auto; display: flex; align-items: center; gap: 0.6rem; }
+
+.entries-list { display: flex; flex-direction: column; gap: 0.5rem; }
+
+.pagination-footer { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: auto; padding-top: 1.25rem; padding-bottom: 0.5rem; flex-wrap: wrap; }
+.pagination-controls { display: flex; align-items: center; gap: 0.5rem; }
+#page-numbers { font-size: 0.85rem; color: var(--text2); }
+
+.app-footer { text-align: center; font-size: 0.7rem; color: var(--text3); padding: 0.25rem 0 0.5rem; }
+.app-footer a { color: var(--text3); text-decoration: underline; }
+.app-footer a:hover { color: var(--text2); }
+.login-box .app-footer { margin-top: 1rem; padding-bottom: 0; }
+
+.hosted-help {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 1.2rem; height: 1.2rem; margin-right: 0.5rem; margin-bottom: 0.2rem; padding: 0; border-radius: 50%;
+  border: 1px solid var(--border-strong); background: none; color: var(--text3);
+  font-size: 0.75rem; font-weight: 600; line-height: 1; cursor: pointer;
+}
+.hosted-help:hover, .hosted-help:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
+/* Popover sits in the top layer; JS places it under the ? button (help-tooltip.js). */
+.hosted-tip {
+  position: fixed; inset: auto; margin: 0; width: min(300px, calc(100vw - 16px));
+  background: var(--surface3); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); padding: 0.75rem; box-shadow: var(--shadow);
+  font-size: 0.78rem; line-height: 1.5; text-align: left;
+}
+.hosted-tip p { margin-bottom: 0.5rem; color: var(--text2); }
+.hosted-tip p b { color: var(--text); }
+.hosted-tip .btn { display: inline-block; margin-top: 0.25rem; text-decoration: none; }
+#pagination-info { color: var(--text3); font-size: 0.8rem; }
+/* The box comes from the shared .select base. */
+#page-size-select {
+  background-color: var(--surface2); padding: 0.4rem 0.5rem; padding-right: 1.9rem; font-size: 0.8rem;
+}
+
+.login-box .label-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.35rem; }
+.login-box .label-row label { margin-bottom: 0; }
+.char-counter { font-size: 0.75rem; color: var(--text3); font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.05em; }
+.counter-row { display: flex; justify-content: flex-end; margin-bottom: 0.25rem; }
+/* The box comes from the shared .input base. */
+.secret-key-input {
+  width: 100%; padding: 0.7rem 1rem; font-size: 0.95rem;
+  font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.08em;
+  text-transform: uppercase; text-align: center;
+}
+/* The box comes from the shared .input base. */
+.mp-input {
+  width: 100%; padding: 0.6rem 0.85rem; font-size: 0.95rem;
+}
+.modal-msg { font-size: 0.88rem; color: var(--text2); }
+.bar-label { font-size: 0.75rem; color: var(--text3); }
+.btn-group { display: flex; gap: 0.5rem; }
+.modal-footer-split { justify-content: space-between; }
+.assign-results { max-height: 220px; overflow-y: auto; margin-top: 0.5rem; }
+.entries-scroll { max-height: 200px; overflow-y: auto; }
+
+.hidden { display: none; }
+.btn-block { width: 100%; }
+.mr-auto { margin-right: auto; }
+.flex-1 { flex: 1; }
+.mb-035 { margin-bottom: 0.35rem; }
+.mb-05 { margin-bottom: 0.5rem; }
+.mb-1 { margin-bottom: 1rem; }
+.lh-16 { line-height: 1.6; }
+
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 3px; }
+
+</style>
+</head>
+<body>
+
+<!-- Encrypted vault blob - travels with this file when you save/download it -->
+<script type="application/json" id="vault-encrypted-data">null</script>
+
+<!-- ===== LOGIN SCREEN ===== -->
+<div id="login-screen">
+  <div class="login-box">
+    <div class="logo">🔐</div>
+    <h1>
+      
+      <button id="hosted-help" class="hosted-only hosted-help" type="button" popovertarget="hosted-tip" aria-label="About the online version">?</button>Offline Data Vault</h1>
+      
+      <div id="hosted-tip" class="hosted-only hosted-tip" popover>
+        <p><b>Online version (you are here):</b> It runs only in your browser. Nothing is sent to the server.</p>
+        <p><b>Offline version:</b> Can be downloaded on your computer and used offline.</p>
+        <p>To unlock your vault later, open your vault file, not this page.</p>
+        <a class="btn btn-primary btn-sm" href="https://github.com/geratheking/pass-vault/releases/latest/" rel="noopener noreferrer">⬇ Download vault-generator.html</a>
+      </div>
+      
+    <p id="login-hint" class="subtitle"></p>
+    <div id="login-form">
+      <div class="input-group">
+        <div class="label-row">
+          <label>Master password</label>
+          <span id="mp-counter" class="char-counter">0/8</span>
+        </div>
+        <div class="password-field">
+          <input data-input="master-password" data-keydown="login-enter" id="master-password" class="input" type="password" autocomplete="off">
+          <button data-action="pw-toggle" data-target="master-password" class="toggle-vis" type="button" tabindex="-1" title="Show / hide password">👁</button>
+        </div>
+        <div id="mp-error" class="secret-error"></div>
+      </div>
+      <div id="confirm-pw-group" class="input-group hidden">
+        <label>Confirm password</label>
+        <div class="password-field">
+          <input data-input="confirm-password" id="confirm-password" class="input" type="password" placeholder="Type it again" autocomplete="off">
+          <button data-action="pw-toggle" data-target="confirm-password" class="toggle-vis" type="button" tabindex="-1" title="Show / hide password">👁</button>
+        </div>
+        <div id="confirm-pw-error" class="secret-error"></div>
+      </div>
+      <div id="secret-key-group" class="input-group hidden">
+        <label>Secret key</label>
+        <div class="password-field">
+          <input data-input="login-secret-key" data-keydown="secret-enter" id="secret-key" type="password" class="input secret-key-input" placeholder="XXXX XXXX XXXX XXXX XXXX" autocomplete="off" spellcheck="false">
+          <button data-action="pw-toggle" data-target="secret-key" class="toggle-vis" type="button" tabindex="-1" title="Show / hide secret key">👁</button>
+        </div>
+      </div>
+      <div id="login-buttons" class="btn-row"></div>
+      <div id="login-error" class="secret-error"></div>
+    </div>
+    <p class="hint">Your data is encrypted (AES-256-GCM) with your master password + secret key and embedded in this HTML file.<br>
+      Neither the password nor the key itself is stored here - without them, data cannot be recovered.
+    </p>
+    <footer class="app-footer">Offline Data Vault v1.0.0 · <a href="https://github.com/geratheking/pass-vault" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
+  </div>
+</div>
+
+<!-- ===== SECRET KEY SETUP (shown once at vault creation) ===== -->
+<div id="secret-setup-modal" class="modal-overlay">
+  <div class="modal modal-xl">
+    <div class="modal-header"><h2>🔑 Secret key</h2></div>
+    <div class="modal-body">
+      <p class="secret-warning">⚠️ This key is an additional layer of security.<br>It is <b>not stored in the file</b>. Without this key, data cannot be recovered.<br>
+        Better to store this key separately from the HTML file.
+      </p>
+      <div class="secret-mode-row">
+        <button data-action="secret-mode" data-mode="random" id="secret-mode-random" class="btn btn-secondary btn-sm active" type="button">Random key</button>
+        <button data-action="secret-mode" data-mode="custom" id="secret-mode-custom" class="btn btn-secondary btn-sm" type="button">Custom key</button>
+      </div>
+      <div id="random-secret-key-panel">
+        <div id="new-secret-display" class="secret-key-display"></div>
+        <button data-action="secret-regenerate" class="btn btn-secondary btn-sm btn-block mb-05" type="button">🔄 Another key</button>
+        <button data-action="secret-copy" class="btn btn-secondary btn-sm btn-block" type="button">📋 Copy key</button>
+      </div>
+      <div id="custom-secret-key-panel" class="hidden">
+        <div class="counter-row">
+          <span id="secret-counter" class="char-counter">0/20</span>
+        </div>
+        <input data-input="custom-secret-key" id="custom-secret-key-input" class="input secret-key-input" type="text" placeholder="XXXX XXXX XXXX XXXX XXXX" autocomplete="off" spellcheck="false">
+        <div id="secret-validation-msg" class="secret-error"></div>
+        <p class="secret-hint">Exactly 20 characters: Latin A–Z <b>(except I, O)</b> and digits <b>2–9</b>.</p>
+      </div>
+      <label class="secret-confirm-row">
+        <input data-change="secret-check" id="secret-saved-check" type="checkbox">
+        <span>I have saved the secret key in a safe place</span>
+      </label>
+    </div>
+    <div class="modal-footer">
+      <button data-action="secret-back" class="btn btn-secondary mr-auto">← Back</button>
+      <button data-action="secret-continue" id="secret-continue-btn" class="btn btn-primary" disabled>Continue</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== APP SCREEN ===== -->
+<div id="app-screen">
+  
+  <div class="session-bar"><div id="session-fill" class="fill"></div></div>
+  
+  <div class="app-header">
+    
+    <button data-action="import-open" class="btn btn-secondary btn-sm" title="Restore an encrypted backup created from a vault secured by the exact same password + secret key as this one.">📥 Import JSON</button>
+    <button data-action="export" class="btn btn-secondary btn-sm" title="Download an encrypted backup of this vault - it can only be imported into a vault secured by the exact same password + secret key. Just another way to keep a reserve copy.">📤 Export JSON</button>
+    <input data-change="import" id="import-file" class="hidden" type="file" accept=".json,application/json">
+    
+    
+    <button data-action="ios-export" class="btn btn-secondary btn-sm" title="Download an encrypted .svault file to open in the hosted iOS viewer">📱 Export iOS</button>
+    
+    <div class="header-search">
+      <div class="search-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        <input data-input="search" id="search-input" class="input input--borderless" type="text" placeholder="Search">
+        
+        <button data-action="adv-toggle" id="search-adv-toggle" class="btn-icon search-adv-toggle" type="button" title="Advanced search">☰</button>
+        
+      </div>
+      
+      <div id="advanced-search-panel" class="advanced-search-panel hidden">
+        <div class="adv-search-row">
+          <label>In fields:</label>
+          <div id="adv-fields-checks" class="adv-checks"></div>
+        </div>
+        <div class="adv-search-row">
+          <label>Date range:</label>
+          <div class="adv-date-row">
+            <select id="adv-date-mode" data-change="adv-date" class="select"><option value="modified">Modified</option><option value="created">Created</option></select>
+            <input id="adv-date-from" data-change="adv-date" class="input" type="date" placeholder="From">
+            <input id="adv-date-to" data-change="adv-date" class="input" type="date" placeholder="To">
+          </div>
+        </div>
+        <p id="adv-date-warning" class="adv-date-warning hidden"></p>
+        <div class="adv-search-row adv-search-actions">
+          <button data-action="filters-clear-all" class="btn btn-secondary btn-sm" type="button">Clear all filters</button>
+        </div>
+      </div>
+      
+    </div>
+    <div class="header-actions">
+      <button data-action="settings-open" class="btn btn-secondary btn-icon-sq" title="Settings">⚙</button>
+      <button data-action="save-file" class="btn btn-primary btn-sm" title="Write changes to HTML file">Save File</button>
+      <button data-action="logout" class="btn btn-secondary btn-icon-sq" title="Lock vault">🔒</button>
+    </div>
+    <div class="status-bar">
+      <span id="file-indicator" title=""></span>
+      <span id="dirty-pill" class="dirty-pill hidden">● unsaved changes</span>
+    </div>
+  </div>
+
+  <div class="app-body">
+    
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <h3>Folders</h3>
+        <button data-action="folder-new" class="btn btn-primary btn-sm" type="button" title="New folder">Add new folder +</button>
+      </div>
+      <input data-input="folder-search" id="folder-search-input" class="input input--surface folder-search" type="text" placeholder="Search folder">
+      <div id="folder-list-container" class="folder-list"></div>
+    </aside>
+    <button data-action="sidebar-toggle" id="sidebar-toggle-btn" class="sidebar-toggle" type="button" title="Collapse sidebar">‹</button>
+
+    <main id="main-content" class="main-content">
+      <div class="main-head">
+        <div class="main-head-left">
+          <h1 id="page-title">All entries</h1>
+          <span id="entries-count" class="count">0 entries</span>
+        </div>
+        <div class="main-head-right">
+          
+          <select data-change="sort" id="sort-select" class="select" title="Sort">
+            <option value="updatedAt:desc">Recently updated</option>
+            <option value="updatedAt:asc">Least recently updated</option>
+            <option value="createdAt:desc">Newest</option>
+            <option value="createdAt:asc">Oldest</option>
+            <option value="name:asc">Name A–Z</option>
+            <option value="name:desc">Name Z–A</option>
+          </select>
+          
+          <button data-action="entry-new" id="add-entry-btn" class="btn btn-primary btn-sm">Add new Entry +</button>
+        </div>
+      </div>
+      
+      <div id="batch-bar" class="batch-bar">
+        <label class="select-all-label"><input data-action="select-all" id="select-all-check" type="checkbox"> Select all on this page</label>
+        <span id="batch-count" class="count"></span>
+        <div class="batch-actions">
+          
+          <select data-change="batch-move" id="batch-move-select" class="select"></select>
+          
+          <button data-action="batch-delete" class="btn btn-danger btn-sm">Delete 🗑</button>
+          <button data-action="batch-clear" class="btn btn-ghost btn-sm">Clear All</button>
+        </div>
+      </div>
+      
+
+      <div id="tags-filter-bar" class="tags-filter-bar">
+        <div id="tags-filter-chips" class="tags-filter-chips"></div>
+        <input data-input="tag-search" id="tag-search-input" class="input tag-search-input" type="text" placeholder="Filter tags…" title="Show only tags matching this text (active filters stay applied)">
+        <button data-action="clear-tags" id="clear-tags-btn" class="btn btn-ghost btn-sm clear-tags-btn hidden" type="button">Clear filters</button>
+      </div>
+      
+
+      
+      <div class="view-settings-bar">
+        <label class="bar-label">Preview fields:</label>
+        <div id="view-settings-chips" class="view-settings-chips"></div>
+        <span class="bar-sep"></span>
+        <button data-action="date-mode" data-mode="created" id="date-mode-created" class="view-setting-chip" type="button">Created at</button>
+        <button data-action="date-mode" data-mode="modified" id="date-mode-modified" class="view-setting-chip" type="button">Modified at</button>
+      </div>
+      
+
+      <div id="entries-head" class="entries-head cols-0"></div>
+      <div id="entries-list" class="entries-list"></div>
+
+      <div id="pagination-footer" class="pagination-footer">
+        <span id="pagination-info" class="count"></span>
+        <div class="pagination-controls">
+          <button data-action="page-prev" id="page-prev-btn" class="btn btn-secondary btn-sm" type="button">◀</button>
+          <span id="page-numbers"></span>
+          <button data-action="page-next" id="page-next-btn" class="btn btn-secondary btn-sm" type="button">▶</button>
+        </div>
+        <div class="page-size-selector">
+          <select data-change="page-size" id="page-size-select" class="select">
+            <option value="5">5</option>
+            <option value="10" selected>10</option>
+            <option value="50">50</option>
+            <option value="-1">All</option>
+          </select>
+        </div>
+      </div>
+      <footer class="app-footer">Offline Data Vault v1.0.0 · <a href="https://github.com/geratheking/pass-vault" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
+    </main>
+  </div>
+</div>
+
+<!-- ===== ENTRY MODAL ===== -->
+<div id="entry-modal" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="entry-modal-title">New entry</h2>
+      <button data-action="entry-close" class="btn-icon">✕</button>
+    </div>
+    <div class="modal-body">
+      <input id="entry-id" type="hidden">
+      <div class="form-group">
+        <label>Name</label>
+        <input id="entry-name" class="input" type="text" placeholder="e.g.: Gmail">
+        <div id="entry-name-error" class="field-length-error hidden"></div>
+      </div>
+      <div class="form-group">
+        <label>Fields (drag &amp; drop if needed)</label>
+        <div class="dynamic-fields-wrap">
+          <div id="dynamic-fields-container"></div>
+          <button data-action="field-picker-open" class="add-field-btn" type="button">＋ Add field</button>
+          <div id="field-picker" class="field-picker"></div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Tags (Enter to add)</label>
+        <div id="tags-container" class="tags-input-wrap">
+          <input data-keydown="tags" id="tags-input" class="input input--borderless" type="text" placeholder="Add tag… (comma-separated OK)">
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button data-action="entry-close" class="btn btn-secondary">Cancel</button>
+      <button data-action="entry-save" class="btn btn-primary">Save Entry</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== VIEW MODAL ===== -->
+<div id="view-modal" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="view-title">View</h2>
+      <button data-action="view-close" class="btn-icon">✕</button>
+    </div>
+    <div id="view-body" class="modal-body"></div>
+    <div class="modal-footer">
+      <button data-action="view-close" class="btn btn-secondary">Close</button>
+      <button id="view-delete-btn" class="btn btn-danger">🗑 Delete</button>
+      <button id="view-edit-btn" class="btn btn-primary">✏️ Edit</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== DISCARD UNSAVED ENTRY CHANGES ===== -->
+<div id="discard-modal" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Discard changes?</h2>
+    </div>
+    <div class="modal-body">
+      <p>This entry has unsaved changes. If you close it now, they will be lost.</p>
+    </div>
+    <div class="modal-footer">
+      <button id="discard-keep-btn" data-action="discard-keep" class="btn btn-primary">Keep editing</button>
+      <button id="discard-confirm-btn" data-action="discard-confirm" class="btn btn-danger">Discard changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== MASTER PASSWORD CONFIRM MODAL ===== -->
+<div id="mp-modal" class="modal-overlay">
+  <div class="modal modal-sm">
+    <div class="modal-header"><h2>🔐 Confirmation</h2></div>
+    <div class="modal-body">
+      <p id="mp-message" class="modal-msg mb-1">Enter master password to confirm action</p>
+      <input id="mp-input" data-keydown="mp-confirm" class="input mp-input mb-05" type="password" placeholder="Master password" autocomplete="off">
+      <div id="mp-secret-wrap" class="password-field hidden">
+        <input id="mp-secret-input" data-input="secret-format" data-keydown="mp-confirm" class="input mp-input secret-key-input" type="password" placeholder="XXXX XXXX XXXX XXXX XXXX" autocomplete="off" spellcheck="false">
+        <button data-action="pw-toggle" data-target="mp-secret-input" class="toggle-vis" type="button" tabindex="-1" title="Show / hide secret key">👁</button>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button data-action="mp-close" class="btn btn-secondary">Cancel</button>
+      <button id="mp-confirm-btn" data-action="mp-confirm" class="btn btn-primary">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== CHANGE MASTER PASSWORD MODAL ===== -->
+<div id="change-mp-modal" class="modal-overlay">
+  <div class="modal modal-md">
+    <div class="modal-header"><h2>🔑 Change master password</h2><button data-action="change-mp-close" class="btn-icon">✕</button></div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>Current master password</label>
+        <input id="change-mp-current" data-keydown="change-mp-confirm" class="input" type="password" placeholder="Current password" autocomplete="off">
+      </div>
+      <div id="change-mp-secret-group" class="form-group">
+        <label>Current secret key</label>
+        <div class="password-field">
+          <input id="change-mp-secret" data-input="secret-format" data-keydown="change-mp-confirm" class="input secret-key-input" type="password" placeholder="XXXX XXXX XXXX XXXX XXXX" autocomplete="off" spellcheck="false">
+          <button data-action="pw-toggle" data-target="change-mp-secret" class="toggle-vis" type="button" tabindex="-1" title="Show / hide secret key">👁</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>New master password</label>
+        <div class="password-field">
+          <input id="change-mp-new" data-keydown="change-mp-confirm" class="input" type="password" placeholder="Min. 8 characters" autocomplete="new-password">
+          <button data-action="pw-toggle" data-target="change-mp-new" class="toggle-vis" type="button" tabindex="-1">👁</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Repeat new password</label>
+        <input id="change-mp-confirm" data-keydown="change-mp-confirm" class="input" type="password" placeholder="Repeat password" autocomplete="new-password">
+      </div>
+      <p class="secret-hint mb-035">Secret key does not change - it is used for verification and remains the same.</p>
+      <div id="change-mp-error" class="secret-error"></div>
+    </div>
+    <div class="modal-footer">
+      <button data-action="change-mp-close" class="btn btn-secondary">Cancel</button>
+      <button id="change-mp-confirm-btn" data-action="change-mp-confirm" class="btn btn-primary">Change</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== FIRST-SAVE GUIDANCE MODAL ===== -->
+<div id="first-save-modal" class="modal-overlay">
+  <div class="modal modal-lg">
+    <div class="modal-header"><h2 id="first-save-title">Done</h2><button data-action="first-save-close" class="btn-icon">✕</button></div>
+    <div class="modal-body">
+      <p id="first-save-msg" class="modal-msg lh-16"></p>
+    </div>
+    <div id="first-save-footer" class="modal-footer">
+      <button data-action="first-save-close" class="btn btn-primary">Got it</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== IMPORT CHOICE MODAL ===== -->
+<div id="import-modal" class="modal-overlay">
+  <div class="modal modal-md">
+    <div class="modal-header"><h2>📥 Import</h2></div>
+    <div class="modal-body">
+      <p id="import-message" class="modal-msg">How to import entries?</p>
+    </div>
+    <div class="modal-footer modal-footer-split">
+        <button data-action="import-close" class="btn btn-secondary">Cancel</button>
+      <div class="btn-group">
+        <button id="import-merge-btn" data-action="import-merge" class="btn btn-secondary">Add all</button>
+        <button id="import-replace-btn" data-action="import-replace" class="btn btn-primary">Replace all</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== SETTINGS MODAL ===== -->
+<div id="settings-modal" class="modal-overlay">
+  <div class="modal modal-lg">
+    <div class="modal-header"><h2>⚙️ Settings</h2><button data-action="settings-close" class="btn-icon">✕</button></div>
+    <div class="modal-body">
+      <div class="settings-section">
+        <h3>Security</h3>
+        <div class="settings-row">
+          <label>Auto-logout <span class="help-icon" tabindex="0" data-tooltip="Locks the vault after this long without any keyboard, mouse or touch activity.">?</span></label>
+          <select id="setting-timeout" class="select" data-change="settings-warn">
+            <option value="0">Never</option>
+            <option value="300">5 minutes</option>
+            <option value="900">15 minutes</option>
+            <option value="1800">30 minutes</option>
+            <option value="3600" selected>1 hour</option>
+            <option value="86400">24 hours</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label>Encryption strength (password) <span class="help-icon" tabindex="0" data-tooltip="PBKDF2 iterations used to derive the encryption key from your password + secret key. Higher = more secure, but slower to unlock.">?</span></label>
+          <select id="setting-iterations" class="select">
+            <option value="300000" selected>300 000</option>
+            <option value="600000">600 000</option>
+            <option value="1000000">1 000 000</option>
+          </select>
+        </div>
+        <div class="settings-row">
+          <label>Change master password</label>
+          <button data-action="change-mp-open" class="btn btn-secondary btn-sm">Change</button>
+        </div>
+      </div>
+      <div class="settings-section">
+        <h3>Data</h3>
+        <div class="settings-row">
+          <label>Auto-save after inactivity <span class="help-icon" tabindex="0" data-tooltip="When a vault file is linked, your changes are saved to it once you have stopped editing for the selected time (each new change restarts the wait).">?</span></label>
+          <select id="setting-autosave" class="select" data-change="settings-warn">
+            <option value="0" selected>Off</option>
+            <option value="60">1 minute</option>
+            <option value="300">5 minutes</option>
+            <option value="3600">1 hour</option>
+          </select>
+        </div>
+        <div id="autosave-warn" class="settings-warning hidden"></div>
+        <div class="settings-row">
+          <label>Delete all data</label>
+          <button data-action="wipe" class="btn btn-danger btn-sm">🗑 Wipe</button>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button data-action="settings-close" class="btn btn-secondary">Cancel</button>
+      <button data-action="settings-save" class="btn btn-primary">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== TOAST CONTAINER ===== -->
+<div id="toast-container" class="toast-container"></div>
+
+<!-- ===== FOLDER MODAL ===== -->
+<div id="folder-modal" class="modal-overlay">
+  <div class="modal modal-2xl">
+    <div class="modal-header">
+      <h2 id="folder-modal-title">New Folder</h2>
+      <button data-action="folder-close" class="btn-icon">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-group">
+        <label>Folder name</label>
+        <input id="folder-name-input" class="input" type="text" placeholder="e.g. Work, Personal...">
+      </div>
+      <div id="folder-add-by-tag-wrap" class="form-group">
+        <label>Add entries by tag</label>
+        <div class="btn-group">
+          <select id="folder-tag-select" class="select flex-1"><option value="">Select tag</option></select>
+          <button data-action="folder-add-by-tag" class="btn btn-secondary btn-sm" type="button">Add Tag +</button>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Assign entries manually</label>
+        <input data-input="folder-assign-search" id="folder-assign-search" class="input" type="text" placeholder="Search entries by name...">
+        <div id="folder-assign-results" class="assign-results hidden"></div>
+      </div>
+      <div class="form-group">
+        <label>Assigned entries</label>
+        <div id="folder-entries-area" class="entries-scroll"></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button data-action="folder-close" class="btn btn-secondary">Cancel</button>
+      <button data-action="folder-save" class="btn btn-primary">Save Folder</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== FOLDER DELETE CHOICE (folder with entries) ===== -->
+<div id="folder-delete-modal" class="modal-overlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="folder-delete-title">Delete folder</h2>
+      <button data-action="folder-delete-close" class="btn-icon">✕</button>
+    </div>
+    <div class="modal-body">
+      <p id="folder-delete-message"></p>
+    </div>
+    <div class="modal-footer">
+      <button data-action="folder-delete-close" class="btn btn-secondary">Cancel</button>
+      <button id="folder-delete-keep-btn" data-action="folder-delete-keep" class="btn btn-secondary">Delete folder only</button>
+      <button id="folder-delete-all-btn" data-action="folder-delete-all" class="btn btn-danger">Delete folder and entries</button>
+    </div>
+  </div>
+</div>
+
+
+<script>
+(()=>{var Ce="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";function le(e){return(e||"").toUpperCase().replace(/[\s-]/g,"")}function Ot(e){let t=le(e);return t?t.match(/.{1,4}/g)?.join(" ")||t:""}function ce(e){return(e||"").toUpperCase().replace(/[\s-]/g,"").slice(0,20).match(/.{1,4}/g)?.join(" ")||""}function W(e){let t=le(e);if(!t)return{valid:!1,reason:"empty",error:"Enter secret key",normalized:"",formatted:""};for(let n of t)if(!Ce.includes(n))return{valid:!1,reason:"char",error:`Character "${n}" not allowed. Allowed: A\u2013Z (no I, O) and digits 2\u20139`,normalized:t,formatted:""};return t.length!==20?{valid:!1,reason:"length",error:`Need 20 characters (pattern XXXX XXXX XXXX XXXX XXXX), now: ${t.length}`,normalized:t,formatted:Ot(t)}:{valid:!0,reason:"ok",error:"",normalized:t,formatted:Ot(t)}}function ze(){let e=crypto.getRandomValues(new Uint8Array(20)),t="";for(let n=0;n<20;n++)t+=Ce[e[n]%Ce.length];return Ot(t)}function te(e){return e&&(e.v||1)>=2}var de={timeout:3600,iterations:3e5,autoSave:0},Ye=3e5;function _t(e){let t={...de,...e||{}};return Number(t.iterations)>=Ye||(t.iterations=Ye),t}function Po(e){let t="";for(let n=0;n<e.length;n++)t+=String.fromCharCode(e[n]);return btoa(t)}function Ho(e){let t=atob(e),n=new Uint8Array(t.length);for(let r=0;r<t.length;r++)n[r]=t.charCodeAt(r);return n}var M={b64FromBytes:Po,bytesFromB64:Ho,async importKeyMaterial(e,t){let n=new TextEncoder,r=le(t),o=r?e+"\0"+r:e;return crypto.subtle.importKey("raw",n.encode(o),"PBKDF2",!1,["deriveKey"])},async deriveAesKey(e,t,n){return crypto.subtle.deriveKey({name:"PBKDF2",salt:t,iterations:n,hash:"SHA-256"},e,{name:"AES-GCM",length:256},!1,["encrypt","decrypt"])},async encryptPayload(e,t,n,r=!0){let o=crypto.getRandomValues(new Uint8Array(16)),i=crypto.getRandomValues(new Uint8Array(12)),s=await this.deriveAesKey(t,o,n),l=new TextEncoder,d=await crypto.subtle.encrypt({name:"AES-GCM",iv:i},s,l.encode(JSON.stringify(e)));return{v:r?2:1,salt:this.b64FromBytes(o),iv:this.b64FromBytes(i),iterations:n,data:this.b64FromBytes(new Uint8Array(d))}},async decryptPayload(e,t){return(await this.openPayload(e,t)).payload},async openPayload(e,t){let n=this.bytesFromB64(e.salt),r=e.iterations||de.iterations,o=await this.deriveAesKey(t,n,r);return{payload:await this.decryptWithKey(e,o),sessionKey:{aesKey:o,salt:n,iterations:r}}},async decryptWithKey(e,t){let n=this.bytesFromB64(e.iv),r=this.bytesFromB64(e.data),o=await crypto.subtle.decrypt({name:"AES-GCM",iv:n},t,r);return JSON.parse(new TextDecoder().decode(o))},async newSessionKey(e,t){let n=crypto.getRandomValues(new Uint8Array(16));return{aesKey:await this.deriveAesKey(e,n,t),salt:n,iterations:t}},async encryptWithSessionKey(e,t,n=!0){let r=crypto.getRandomValues(new Uint8Array(12)),o=await crypto.subtle.encrypt({name:"AES-GCM",iv:r},t.aesKey,new TextEncoder().encode(JSON.stringify(e)));return{v:n?2:1,salt:this.b64FromBytes(t.salt),iv:this.b64FromBytes(r),iterations:t.iterations,data:this.b64FromBytes(new Uint8Array(o))}}};function Qe(){return{searchQuery:"",activeTagFilters:[],activeFolderFilter:null,advancedSearch:{inFields:[],dateFrom:"",dateTo:"",dateMode:"modified"},pagination:{page:1,pageSize:10},viewSettings:{previewFields:[],dateMode:"created"},sort:{field:"updatedAt",dir:"desc"},visibleIds:[]}}var a={keyMaterial:null,vaultUsesSecret:!1,entries:[],settings:{...de},sessionExpiry:0,currentTags:[],currentFields:[],dirty:!1,pendingImportEntries:null,folders:[],sidebarOpen:!0,selectedIds:[],...Qe()},k={sessionTimer:null,fileHandle:null,pendingCreate:null,pendingNewSecret:null,secretPanelMode:"random",settingsSnapshot:null,pendingMpAction:null,originalHtml:null};function Je(e){k.fileHandle=e}function R(){return k.fileHandle}function xe(e){k.sessionTimer=e}function ue(){return k.sessionTimer}function Ze(e){k.pendingCreate=e}function Ut(){return k.pendingCreate}function Ae(e){k.pendingNewSecret=e}function Be(){return k.pendingNewSecret}function In(e){k.secretPanelMode=e}function ne(){return k.secretPanelMode}function et(e){k.settingsSnapshot=e}function Tn(){return k.settingsSnapshot}function tt(e){k.pendingMpAction=e}function Fn(){return k.pendingMpAction}function Cn(e){k.originalHtml=e}function xn(){return k.originalHtml}async function Wt(e,{password:t,secret:n}){if(!e)throw new Error("no-vault");let r=te(e),o=await M.importKeyMaterial(t,r?n:null),{payload:i,sessionKey:s}=await M.openPayload(e,o);return{keyMaterial:o,payload:i,usesSecret:r,sessionKey:s}}function h(e){let t=document.createElement("div");return t.textContent=e,t.innerHTML}function I(e){return h(e).replace(/"/g,"&quot;")}function u(e,t="info",n={}){let r=document.getElementById("toast-container");if(!r)return;let o=document.createElement("div");o.className=`toast ${t}`;let i={success:"\u2705",error:"\u274C",info:"\u2139\uFE0F"};if(o.innerHTML=`<span>${i[t]||""}</span> <span class="toast-msg">${h(e)}</span>`,n.link){let s=document.createElement("a");s.className="toast-link",s.href=n.link.href,n.link.download&&(s.download=n.link.download),s.textContent=n.link.label,o.appendChild(s)}r.appendChild(o),setTimeout(()=>{o.style.opacity="0",o.style.transition="opacity 0.3s",setTimeout(()=>o.remove(),300)},n.duration||3e3)}async function rt(e){try{await navigator.clipboard.writeText(e),u("Copied","success")}catch{let t=document.createElement("textarea");t.value=e,document.body.appendChild(t),t.select();let n=!1;try{n=document.execCommand("copy")===!0}catch{n=!1}document.body.removeChild(t),u(n?"Copied":"Copy failed - select and copy manually",n?"success":"error")}}var Ro=60*1e3,Oo=10*1e3;function me(e,t,n=`Downloaded ${e}`,r="success"){let o=URL.createObjectURL(t),i=document.createElement("a");i.href=o,i.download=e,i.click(),u(n,r,{duration:Oo,link:{label:"Didn\u2019t start? Download again",href:o,download:e}}),setTimeout(()=>URL.revokeObjectURL(o),Ro)}var nt=e=>String(e).padStart(2,"0");function ot(e){return`${nt(e.getDate())}/${nt(e.getMonth()+1)}/${e.getFullYear()}`}function at(e){return`${ot(e)} ${nt(e.getHours())}:${nt(e.getMinutes())}`}function pe(e){let t=Le(e);return t?/^\d{4}-\d{2}-\d{2}$/.test(String(e).trim())?ot(t):at(t):String(e||"")}function Le(e){if(!e)return null;let t=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2}))?/.exec(String(e).trim());if(t){let[,r,o,i,s,l]=t;return new Date(+r,+o-1,+i,+(s||0),+(l||0))}let n=new Date(e);return isNaN(n.getTime())?null:n}function N(e,t,n=t+"s"){return`${e} ${e===1?t:n}`}function st(e,t,n){let r=new Set(n);return e.map(o=>{let i=(o.entryIds||[]).filter(s=>!r.has(s));return o.id!==t?{...o,entryIds:i}:{...o,entryIds:[...i,...n.filter((s,l)=>n.indexOf(s)===l)]}})}function Me(e){let t=new Set;return e.map(n=>({...n,entryIds:(n.entryIds||[]).filter(r=>t.has(r)?!1:(t.add(r),!0))}))}var it=64;function An(e,t,n=null){let r=String(e||"").trim();if(!r)return"Enter a folder name";if(r.length>it)return`Folder name: max ${it} characters (now ${r.length})`;let o=r.toLowerCase(),i=t.find(s=>s.id!==n&&String(s.name||"").trim().toLowerCase()===o);return i?`A folder named "${i.name}" already exists`:""}function Bn(e,t){let n=e.find(r=>(r.entryIds||[]).includes(t));return n?n.id:null}function A(){let e=document.getElementById("vault-encrypted-data");if(!e)return null;let t=e.textContent.trim();if(!t||t==="null")return null;try{return JSON.parse(t)}catch{return null}}function _o(e){let t=document.getElementById("vault-encrypted-data");t.textContent=e?`
+`+JSON.stringify(e)+`
+`:"null"}function Mn(){let t=document.getElementById("vault-encrypted-data").textContent.trim();return`<!DOCTYPE html>
+`+xn().replace(/(<script[^>]*id="vault-encrypted-data"[^>]*>)[\s\S]*?(<\/script>)/i,(o,i,s)=>`${i}
+${t}
+${s}`)}var fe=null,ct=Promise.resolve();function D(e){let t=ct.then(()=>e());return ct=t.catch(()=>{}),t}function mt(){let e=document.getElementById("dirty-pill");e&&e.classList.toggle("hidden",!a.dirty)}async function qt(e,t){let n=await e.createWritable();await n.write(t),await n.close()}function lt(){a.dirty=!1,ge(),mt()}function Uo(){let e=a.settings.autoSave||0;if(clearTimeout(fe),fe=null,!e)return;let t=R();t&&t.createWritable&&(fe=setTimeout(async()=>{if(fe=null,await ct,!a.dirty)return;let n=R();if(n&&n.createWritable)try{await qt(n,Mn()),lt(),u("Auto-saved","success")}catch{}},e*1e3))}var dt=null,Ln="my-vault.html";async function oe(e={}){if(!a.keyMaterial)return u("Login to vault first","error"),"error";clearTimeout(fe),fe=null,await ct;try{let t=Mn(),n=R();if(n&&n.createWritable)try{return await qt(n,t),Je(n),lt(),u("File saved","success"),"saved"}catch(i){if(i.name==="AbortError")return"aborted";Je(null),ge()}if(window.showSaveFilePicker)try{let i=e.firstSave?Ln:ut(),s=await window.showSaveFilePicker({suggestedName:i,types:[{description:"HTML",accept:{"text/html":[".html"]}}]});return await qt(s,t),Je(s),s.name&&(dt=s.name),lt(),u("File saved","success"),"saved"}catch(i){if(i.name==="AbortError")return"aborted"}e.firstSave&&(dt=Ln);let r=ut(),o=new Blob([t],{type:"text/html;charset=utf-8"});return me(r,o,e.firstSave?`Downloaded ${r}`:`Downloaded ${r} - replace your previous copy`,"info"),lt(),"downloaded"}catch{return u("Error saving file","error"),"error"}}function ut(){if(dt)return dt;try{let t=new URL(location.href).pathname,n=t.substring(t.lastIndexOf("/")+1);return n&&n.length>1?n:"vault.html"}catch{return"vault.html"}}function Wo(e){return e>=3600?`${e/3600} h`:e>=60?`${Math.round(e/60)} min`:`${e} s`}function ge(){let e=document.getElementById("file-indicator");if(!e)return;let t=R();t&&t.createWritable?(e.textContent="\u{1F517} "+(t.name||"file linked"),e.title=a.settings.autoSave?`Linked: changes auto-save to this file every ${Wo(a.settings.autoSave)} (and on \xABSave File\xBB click)`:"Linked: changes are written to this file when you click \xABSave File\xBB (auto-save is off - see Settings)",e.style.color="var(--success)"):(e.textContent="file not linked",e.title="No file link: use \xABSave File\xBB to write data to disk",e.style.color="var(--warning)")}function pt(e){return{id:e.id,name:e.name||"",fields:e.fields||[],tags:[...e.tags||[]],createdAt:e.createdAt||null,updatedAt:e.updatedAt||null}}var re=null;function Kt(e,t){re=t?{keyMaterial:e,...t}:null}function kn(){re=null}async function qo(){let e=a.settings.iterations;if(!re||re.keyMaterial!==a.keyMaterial||re.iterations!==e){let t=await M.newSessionKey(a.keyMaterial,e);re={keyMaterial:a.keyMaterial,...t}}return re}async function P(){if(!A()||!a.keyMaterial)throw new Error("locked");return{entries:a.entries.map(e=>structuredClone(e)),settings:{...a.settings},_folders:a.folders.map(e=>({...e,entryIds:[...e.entryIds||[]]}))}}async function L(e,t=null){let n=t&&t._folders?t._folders:a.folders,r=await qo(),o=await M.encryptWithSessionKey({entries:e,settings:a.settings,_folders:n},r,a.vaultUsesSecret);_o(o),a.entries=e.map(pt),a.dirty=!0,mt(),Uo()}function $n(e){return D(async()=>{let t=await P(),{entries:n,vaultData:r}=e(t);await L(n,r)})}function jt(e){return a.entries.find(t=>t.id===e)||null}function ft(){if(ue()&&clearInterval(ue()),!a.settings.timeout){let t=document.getElementById("session-fill");t&&(t.style.width="100%");return}a.sessionExpiry=Date.now()+a.settings.timeout*1e3,Xt();let e=setInterval(()=>{a.sessionExpiry-Date.now()<=0?(clearInterval(e),xe(null),u("Session expired","info"),window.dispatchEvent(new CustomEvent("vault-session-expired"))):Xt()},1e3);xe(e)}function Xt(){let e=a.sessionExpiry-Date.now(),t=a.settings.timeout*1e3,n=t>0?Math.max(0,Math.min(100,e/t*100)):100,r=document.getElementById("session-fill");r&&(r.style.width=n+"%")}function G(){a.settings.timeout&&a.keyMaterial&&(a.sessionExpiry=Date.now()+a.settings.timeout*1e3,Xt())}var Y={text:{label:"Text",icon:"Aa",sensitive:!1},multiline:{label:"Multi-line text",icon:"\u{1F4DD}",sensitive:!1},password:{label:"Password",icon:"\u{1F512}",sensitive:!0},numeric:{label:"Number",icon:"#",sensitive:!1},date:{label:"Date",icon:"\u{1F4C5}",sensitive:!1},url:{label:"URL",icon:"\u{1F517}",sensitive:!1},email:{label:"Email",icon:"\u2709",sensitive:!1},table:{label:"Table",icon:"\u{1F522}",sensitive:!1},bip39:{label:"BIP-39 phrase",icon:"\u{1F511}",sensitive:!0}},Pn=Object.keys(Y),Hn=["text","numeric","url","email","date"];function ye(e){return(e||"").trim().toLowerCase()}function ke(e,t="",n=""){let r=Y[e],o={id:crypto.randomUUID().replace(/-/g,""),type:e,label:t||r.label,value:n,encrypted:r.sensitive,withTime:e==="date"?!1:void 0};return e==="table"&&(o.columns=["Column 1","Column 2"],o.rows=[["",""]]),e==="bip39"&&(o.wordCount=12),o}function Rn(e){return e.fields?e.fields.filter(t=>!t.encrypted).map(t=>t.type==="table"&&Array.isArray(t.rows)?`${t.label} ${(t.columns||[]).join(" ")} ${t.rows.map(n=>n.join(" ")).join(" ")}`:t.type==="date"&&t.value?`${t.label} ${t.value} ${pe(t.value)}`:`${t.label} ${t.value}`).join(" "):""}function On(e){return Y[e]?Y[e].icon:"?"}function q(e){return Y[e]?Y[e].label:e}function gt(e){return e.type==="table"?(e.rows||[]).some(t=>(t||[]).some(n=>(n||"").trim().length>0)):e.type==="bip39"?String(e.value||"").trim().split(/\s+/).filter(Boolean).length===e.wordCount:e.type==="date"&&e.withTime?/T\d{2}:\d{2}/.test(String(e.value||"")):(e.value||"").trim().length>0}var Nn=255,Dn=50,_n={text:512,numeric:512,password:512,url:2048,email:254,multiline:65536},Vn=_n.text;function z(e){return e.toLocaleString("en-US")}function yt(e){let t=String(e||"").trim().length;return t>Nn?`Max ${z(Nn)} characters (now ${z(t)})`:""}function ve(e){let t=String(e||"").trim().length;return t>Dn?`Field name: max ${z(Dn)} characters (now ${z(t)})`:""}function $e(e){if(!e||!e.type)return"";if(e.type==="table"){for(let r of e.rows||[])for(let o of r||[]){let i=String(o||"").length;if(i>Vn)return`Max ${z(Vn)} characters per cell (now ${z(i)})`}return""}let t=_n[e.type];if(!t)return"";let n=String(e.value||"").length;return n>t?`Max ${z(t)} characters (now ${z(n)})`:""}function vt(e){let t=/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(String(e||"").trim());if(!t)return!1;let n=+t[1],r=+t[2],o=+t[3],i=new Date(n,r-1,o);return!(i.getFullYear()!==n||i.getMonth()!==r-1||i.getDate()!==o||t[4]!==void 0&&(+t[4]>23||+t[5]>59))}function Un(e){let t=new Set;return e.forEach(n=>{(n.tags||[]).forEach(r=>t.add(String(r).toLowerCase()))}),Array.from(t).sort()}function Wn(e){let t=new Map;return e.forEach(n=>{(n.fields||[]).forEach(r=>{if(r.encrypted)return;let o=ye(r.label);!o||t.has(o)||t.set(o,{key:o,label:(r.label||"").trim()})})}),Array.from(t.values()).sort((n,r)=>n.label.localeCompare(r.label))}function qn(e){let t=new Map;for(let n of e){let r=new Set;for(let o of n.fields||[]){if(o.encrypted||!Hn.includes(o.type))continue;let i=ye(o.label);if(!i||r.has(i))continue;r.add(i);let s=t.get(i);s?s.count+=1:t.set(i,{key:i,label:(o.label||"").trim(),count:1})}}return Array.from(t.values()).sort((n,r)=>n.label.localeCompare(r.label))}function Gt(e,t){return t<=10?e:e.filter(n=>n.count>3)}function Kn(e,t,n){let r=new Set(Gt(e,t).map(o=>o.key));return(n||[]).filter(o=>r.has(o))}function Ko(e,t){if(!t||!t.length)return e;let n=t.map(r=>String(r).toLowerCase());return e.filter(r=>{let o=(r.tags||[]).map(i=>String(i).toLowerCase());return n.some(i=>o.includes(i))})}function jo(e,t,n){if(!t)return e;let r=(n||[]).find(o=>o.id===t);return r?e.filter(o=>r.entryIds.includes(o.id)):e}function Xo(e,t,n){if(!t)return e;let r=t.toLowerCase().trim(),o=n||{};return e.filter(i=>{let s=(i.name||"").toLowerCase(),l=Rn(i).toLowerCase(),d=(i.tags||[]).map(p=>p.toLowerCase()),c=s.includes(r),m=d.some(p=>p.includes(r)),y=l.includes(r);if(o.inFields&&o.inFields.length){let f=(i.fields||[]).filter(b=>!b.encrypted&&o.inFields.includes(ye(b.label))).map(b=>`${b.label} ${b.value}`.toLowerCase()).join(" ").includes(r);return c||m||f}return c||m||y})}function Go(e,t){let n=t||{};if(!n.dateFrom&&!n.dateTo)return e;let r=n.dateFrom?new Date(n.dateFrom+"T00:00:00"):null,o=n.dateTo?new Date(n.dateTo+"T23:59:59.999"):null,i=n.dateMode;return e.filter(s=>{let l=i==="created"?s.createdAt:s.updatedAt;if(!l)return!1;let d=new Date(l);return!(r&&d<r||o&&d>o)})}function jn(e,t,n){let r=[...e];return r=Ko(r,t.activeTagFilters),r=jo(r,t.activeFolderFilter,t.folders),r=Xo(r,n,t.advancedSearch),r=Go(r,t.advancedSearch),r}function Xn(e,t){let{page:n,pageSize:r}=t;if(r===-1)return e;let o=(n-1)*r;return e.slice(o,o+r)}function Gn(e,t){let{pageSize:n}=t;if(n===-1)return 1;let r=Array.isArray(e)?e.length:e;return Math.max(1,Math.ceil(r/n))}function ht(){return Un(a.entries)}function zn(){return Wn(a.entries)}function Et(e){return qn(e)}function Yn(e,t){return Gt(e,t)}function Qn(e,t,n){return Kn(e,t,n)}function he(e,t){return jn(e.entries,e,t)}function Jn(e){return Xn(e,a.pagination)}function Ne(e){return Gn(e,a.pagination)}function De(){let e=document.getElementById("tags-filter-chips");if(!e)return;let t=(a.tagSearchQuery||"").trim().toLowerCase(),n=ht(),r=t?n.filter(i=>i.toLowerCase().includes(t)):n;e.innerHTML=r.length?r.map(i=>`<span class="tag-chip ${a.activeTagFilters.includes(i)?"active":""}" data-action="tag-filter" data-tag="${I(i)}">${h(i)}</span>`).join(""):t?'<span class="tag-search-empty">No matching tags</span>':"";let o=document.getElementById("clear-tags-btn");o&&(o.style.display=a.activeTagFilters.length?"inline-flex":"none")}function Zn(e){a.tagSearchQuery=e,De()}function er(e){let t=a.activeTagFilters.indexOf(e);t>=0?a.activeTagFilters.splice(t,1):a.activeTagFilters.push(e),a.pagination.page=1,F()}function tr(){a.activeTagFilters=[],a.pagination.page=1,F()}var Yo=2;function Qo(){let e=Ee();return he(a,e)}function wt(){let e=document.getElementById("view-settings-chips");if(!e)return;let t=Qo(),n=Yn(Et(t),t.length);e.innerHTML=n.map(o=>`<span class="view-setting-chip ${a.viewSettings.previewFields.includes(o.key)?"active":""}" data-action="view-field" data-label="${I(o.key)}">${h(o.label)}</span>`).join("");let r=a.viewSettings.dateMode||"created";["created","modified"].forEach(o=>{let i=document.getElementById(`date-mode-${o}`);i&&i.classList.toggle("active",o===r)})}function nr(e){let t=a.viewSettings.previewFields,n=t.indexOf(e);n>=0?t.splice(n,1):(t.length>=Yo&&t.shift(),t.push(e),a.previewFlashKey=e),F()}function rr(e){a.viewSettings.dateMode!==e&&(a.viewSettings.dateMode=e,F())}function K(e,t){tt(t),document.getElementById("mp-message").textContent=e,document.getElementById("mp-input").value="",document.getElementById("mp-secret-input").value="";let n=te(A());document.getElementById("mp-secret-wrap").classList.toggle("hidden",!n),document.getElementById("mp-modal").classList.add("active"),setTimeout(()=>document.getElementById("mp-input").focus(),100)}function Ve(){document.getElementById("mp-modal").classList.remove("active"),document.getElementById("mp-input").value="",document.getElementById("mp-secret-input").value="",tt(null)}async function zt(){let e=document.getElementById("mp-input").value;if(!e){u("Enter master password","error");return}let t=document.getElementById("mp-secret-input").value,n=A(),r=te(n);if(r){let o=W(t);if(!o.valid){u(o.error,"error");return}}try{let o=await M.importKeyMaterial(e,r?t:null);await M.decryptPayload(n,o);let i=Fn();tt(null),Ve(),i&&await i()}catch{u("Wrong master password or secret key","error");let o=document.getElementById("mp-input"),i=document.getElementById("mp-secret-input");o.value===e&&(o.value=""),i.value===t&&(i.value=""),o.focus()}}function or(){a.keyMaterial&&(document.getElementById("change-mp-current").value="",document.getElementById("change-mp-secret").value="",document.getElementById("change-mp-new").value="",document.getElementById("change-mp-confirm").value="",document.getElementById("change-mp-error").textContent="",document.getElementById("change-mp-secret-group").style.display=a.vaultUsesSecret?"block":"none",document.getElementById("change-mp-modal").classList.add("active"),setTimeout(()=>document.getElementById("change-mp-current").focus(),100))}function Pe(){document.getElementById("change-mp-modal").classList.remove("active"),document.getElementById("change-mp-current").value="",document.getElementById("change-mp-secret").value="",document.getElementById("change-mp-new").value="",document.getElementById("change-mp-confirm").value=""}async function Yt(){let e=document.getElementById("change-mp-error"),t=document.getElementById("change-mp-current").value;if(!t){e.textContent="Enter current master password";return}let n=null;if(a.vaultUsesSecret){let s=W(document.getElementById("change-mp-secret").value);if(!s.valid){e.textContent=s.error;return}n=s.normalized}let r=document.getElementById("change-mp-new").value,o=document.getElementById("change-mp-confirm").value;if(!r){e.textContent="Enter a new password";return}if(/\s/.test(r)){e.textContent="Spaces are not allowed in the password";return}if(r.length<8){e.textContent="New password too short (min. 8 characters)";return}if(o!==r){e.textContent="New passwords do not match";return}if(!A()){e.textContent="Vault not found";return}let i;try{i=await D(async()=>{let s;try{let c=await M.importKeyMaterial(t,a.vaultUsesSecret?n:null),m=await M.decryptPayload(A(),c);s=Array.isArray(m.entries)?m.entries:[]}catch{return"wrong-credentials"}let l=await M.importKeyMaterial(r,a.vaultUsesSecret?n:null),d=a.keyMaterial;a.keyMaterial=l;try{await L(s)}catch(c){throw a.keyMaterial=d,c}return"ok"})}catch{e.textContent="Error changing password";return}if(i==="wrong-credentials"){e.textContent="Wrong current password or secret key";return}Pe(),R()&&await oe(),u("Master password changed","success")}function ar(){return new Promise(e=>{K("Delete ALL data? This action is irreversible!",async()=>{await D(async()=>{a.folders=[],a.activeFolderFilter=null,a.activeTagFilters=[],a.selectedIds=[],await L([],{_folders:[]})}),R()&&await oe(),bt(""),u("All data deleted","success"),e()})})}var C=null,lr="";function Jo(){return"folder_"+crypto.randomUUID().replace(/-/g,"").slice(0,16)}function Qt(e=null){document.getElementById("folder-modal").classList.add("active");let n=document.getElementById("folder-modal-title"),r=document.getElementById("folder-name-input"),o=document.getElementById("folder-tag-select"),i=document.getElementById("folder-assign-search");if(e){let l=a.folders.find(d=>d.id===e);if(!l)return;C={id:l.id,name:l.name,entryIds:[...l.entryIds]},n.textContent="Edit Folder",r.value=l.name}else C={id:null,name:"",entryIds:[]},n.textContent="New Folder",r.value="";i&&(i.value=""),cr(),Jt("");let s=ht();o.innerHTML='<option value="">Select tag</option>'+s.map(l=>`<option value="${I(l)}">${h(l)}</option>`).join(""),setTimeout(()=>r.focus(),100)}function cr(){let e=document.getElementById("folder-entries-area");if(e){if(!C||!C.entryIds.length){e.innerHTML='<p class="empty-note">No entries assigned.</p>';return}e.innerHTML=C.entryIds.map(t=>{let n=a.entries.find(o=>o.id===t),r=n?n.name:"Unknown";return`<div class="folder-entry-item">
+      <span>${h(r)}</span>
+      <button type="button" class="btn-icon"
+        data-action="folder-remove-entry" data-entry="${I(t)}">\u2715</button>
+    </div>`}).join("")}}function Jt(e){let t=document.getElementById("folder-assign-results");if(!t||!C)return;let n=(e||"").toLowerCase().trim();if(!n){t.style.display="none",t.innerHTML="";return}let r=a.entries.filter(o=>!C.entryIds.includes(o.id)&&(o.name||"").toLowerCase().includes(n)).slice(0,10);if(t.style.display="block",!r.length){t.innerHTML='<p class="empty-note">No matches</p>';return}t.innerHTML=r.map(o=>{let i=Bn(a.folders,o.id),s=i&&i!==C.id?a.folders.find(d=>d.id===i):null,l=s?` <span class="folder-move-hint">(moves from ${h(s.name)})</span>`:"";return`<div class="folder-entry-item">
+    <span>${h(o.name||"Untitled")}${l}</span>
+    <button type="button" class="btn-icon"
+      data-action="folder-assign-add" data-id="${I(o.id)}">\uFF0B</button>
+  </div>`}).join("")}function Zt(){cr();let e=document.getElementById("folder-assign-search");Jt(e?e.value:"")}function dr(e){Jt(e)}function ur(e){C&&(C.entryIds.includes(e)||C.entryIds.push(e),Zt())}function mr(e){C&&(C.entryIds=C.entryIds.filter(t=>t!==e),Zt())}function pr(){if(!C)return;let e=document.getElementById("folder-tag-select").value;if(!e)return;let t=String(e).toLowerCase(),n=0;a.entries.forEach(r=>{(r.tags||[]).some(o=>String(o).toLowerCase()===t)&&!C.entryIds.includes(r.id)&&(C.entryIds.push(r.id),n++)}),Zt(),u(`Added ${n} ${n===1?"entry":"entries"} with tag "${e}"`,"success")}function He(){document.getElementById("folder-modal").classList.remove("active"),C=null}async function fr(){let e=document.getElementById("folder-name-input").value,t=e.trim();if(e.startsWith(" ")&&t){u("Folder name must not start with a space","error");return}if(!C)return;let n=An(t,a.folders,C.id);if(n){u(n,"error"),document.getElementById("folder-name-input")?.focus();return}let r=C.id;if(r){let o=a.folders.find(i=>i.id===r);o&&(o.name=t,o.entryIds=[])}else r=Jo(),a.folders.push({id:r,name:t,entryIds:[]});a.folders=st(a.folders,r,C.entryIds),C=null,await Zo(),He(),O(),V(),u("Folder saved","success")}function gr(e,t=!1){let n=a.folders.find(i=>i.id===e);if(!n)return;let r=0,o=async()=>{try{await D(async()=>{let i=await P(),s=new Set(t?n.entryIds:[]);r=s.size,t&&(i.entries=i.entries.filter(l=>!s.has(l.id))),a.folders=a.folders.filter(l=>l.id!==e).map(l=>s.size?{...l,entryIds:l.entryIds.filter(d=>!s.has(d))}:l),await L(i.entries,{_folders:a.folders})})}catch{u("Error deleting folder","error");return}a.activeFolderFilter===e&&(a.activeFolderFilter=null),t&&F(),V(),O(),u(t?`Folder and ${N(r,"entry","entries")} deleted`:"Folder deleted","success")};t?K(`Delete "${n.name}" and all ${n.entryIds.length} assigned entries?`,o):o()}var en=null;function yr(e){let t=a.folders.find(o=>o.id===e);if(!t)return;let n=t.entryIds.length;if(!n){gr(e);return}en=e;let r=n===1?"entry":"entries";document.getElementById("folder-delete-title").textContent=`Delete "${t.name}"`,document.getElementById("folder-delete-message").textContent=`This folder holds ${n} ${r}. Delete only the folder (the ${r} stay, without a folder), or delete the folder together with its ${n} ${r}?`,document.getElementById("folder-delete-all-btn").textContent=`Delete folder and ${n} ${r}`,document.getElementById("folder-delete-modal").classList.add("active")}function ae(){let e=document.getElementById("folder-delete-modal");e&&(e.classList.remove("active"),document.getElementById("folder-delete-message").textContent="",en=null)}function tn(e){let t=en;ae(),t&&gr(t,e)}async function Zo(){try{await D(async()=>{let e=await P();e._folders=a.folders,await L(e.entries,e)})}catch{u("Error saving folders","error")}}function Tt(e){lr=e||"",O()}function O(){let e=document.getElementById("folder-list-container");if(!e)return;if(!a.folders.length){e.innerHTML='<p class="folder-empty-note">No folders yet</p>';return}let t=lr.toLowerCase().trim(),n=t?a.folders.filter(r=>(r.name||"").toLowerCase().includes(t)):a.folders;if(!n.length){e.innerHTML='<p class="folder-empty-note">No folders match</p>';return}e.innerHTML=n.map(r=>`<div class="folder-sidebar-item ${a.activeFolderFilter===r.id?"active":""}" data-action="folder-select" data-id="${I(r.id)}">
+      <span class="folder-sidebar-name" title="${I(r.name)}">${h(r.name)}</span>
+      <span class="folder-sidebar-count">${r.entryIds.length}</span>
+      <div class="folder-sidebar-actions">
+        <button type="button" class="btn-icon"
+          data-action="folder-edit" data-id="${I(r.id)}">\u270F\uFE0F</button>
+        <button type="button" class="btn-icon danger"
+          data-action="folder-delete" data-id="${I(r.id)}">\u{1F5D1}</button>
+      </div>
+    </div>`).join("")}function vr(e){a.activeFolderFilter=a.activeFolderFilter===e?null:e,a.pagination.page=1,V(),O()}function hr(){a.activeFolderFilter&&(a.activeFolderFilter=null,a.pagination.page=1,V(),O())}var ea="(max-width: 1279.98px)",St=!1,ir=!1;function It(e){a.sidebarOpen=e;let t=document.getElementById("sidebar"),n=document.getElementById("main-content"),r=document.getElementById("sidebar-toggle-btn");!t||!n||(t.classList.toggle("collapsed",!e),n.classList.toggle("full-width",!e),r&&(r.textContent=e?"\u25C0":"\u25B6"))}function sr(e){e&&a.sidebarOpen?(St=!0,It(!1)):!e&&St&&(St=!1,It(!0))}function Er(){St=!1,It(!a.sidebarOpen)}function wr(){let e=window.matchMedia?window.matchMedia(ea):null;It(a.sidebarOpen),e&&(sr(e.matches),ir||(ir=!0,e.addEventListener("change",t=>sr(t.matches))))}function F(){G(),V(),De(),wt(),O()}function bt(e){a.searchQuery=e;let t=document.getElementById("search-input");t&&(t.value=e),a.pagination.page=1,F()}function Ee(){return a.searchQuery||document.getElementById("search-input")?.value||""}function br(){a.searchQuery="",a.activeTagFilters=[],a.activeFolderFilter=null,a.advancedSearch={...a.advancedSearch,inFields:[],dateFrom:"",dateTo:""},a.pagination.page=1,["search-input","adv-date-from","adv-date-to"].forEach(e=>{let t=document.getElementById(e);t&&(t.value="")}),document.querySelectorAll("#adv-fields-checks input[type=checkbox]").forEach(e=>{e.checked=!1}),F()}function nn(e){let t=document.getElementById("pagination-info"),n=document.getElementById("page-prev-btn"),r=document.getElementById("page-next-btn"),o=document.getElementById("page-numbers"),i=document.getElementById("page-size-select");if(!t)return;let{page:s,pageSize:l}=a.pagination,d=Ne(e);if(l===-1)t.textContent=`Showing all ${N(e,"entry","entries")}`,n.disabled=!0,r.disabled=!0,o.textContent="";else{let c=(s-1)*l+1,m=Math.min(s*l,e);t.textContent=e?`Showing ${c}\u2013${m} of ${e}`:"No entries",n.disabled=s<=1,r.disabled=s>=d,o.textContent=`Page ${s} of ${d}`}i&&(i.value=String(l))}function rn(e){let t=Ee(),n=Ne(he(a,t)),r=a.pagination.page+e;r<1||r>n||(a.pagination.page=r,F())}function Sr(e){a.pagination.pageSize=parseInt(e,10),a.pagination.page=1,F()}var ta=new Intl.Collator(void 0,{sensitivity:"base",numeric:!0});function Ir(e,t){let{field:n,dir:r}=t,o=r==="asc"?1:-1,i=[...e];return i.sort((s,l)=>{if(n==="name")return ta.compare(s.name||"",l.name||"")*o;let d=s[n]||"",c=l[n]||"";return d<c?-1*o:d>c?1*o:0}),i}function Tr(e,t){let[n,r]=String(t).split(":");n&&(e.sort.field=n),r&&(e.sort.dir=r),e.pagination.page=1}function Fr(e){return Ir(e,a.sort)}function Cr(e){Tr(a,e)}function xr(e){let t=a.selectedIds.indexOf(e);t>=0?a.selectedIds.splice(t,1):a.selectedIds.push(e),V()}function Ar(){let e=a.visibleIds||[];if(e.length>0&&e.every(n=>a.selectedIds.includes(n)))a.selectedIds=a.selectedIds.filter(n=>!e.includes(n));else{let n=new Set(a.selectedIds);e.forEach(r=>n.add(r)),a.selectedIds=[...n]}V()}function Br(){a.selectedIds=[],V()}function Lr(){let e=[...a.selectedIds];e.length&&K(`Delete ${e.length} selected ${e.length>1?"entries":"entry"}?`,async()=>{await D(async()=>{let t=await P();t.entries=t.entries.filter(n=>!e.includes(n.id)),(a.folders||[]).forEach(n=>{n.entryIds=n.entryIds.filter(r=>!e.includes(r))}),await L(t.entries,{_folders:a.folders})}),a.selectedIds=[],F(),u(`Deleted ${N(e.length,"entry","entries")}`,"success")})}async function Mr(e){if(!e||!a.selectedIds.length)return;let t=(a.folders||[]).find(o=>o.id===e);if(!t)return;let n=[...a.selectedIds];await D(async()=>{a.folders=st(a.folders,e,n);let o=await P();await L(o.entries,{_folders:a.folders})});let r=n.length;a.selectedIds=[],V(),O(),u(`Moved ${N(r,"entry","entries")} to "${t.name}"`,"success")}function on(){let e=a.selectedIds.length,t=document.getElementById("batch-bar");if(t){let i=e===0;t.classList.toggle("has-selection",!i),t.querySelectorAll('[data-action="batch-delete"], [data-action="batch-clear"]').forEach(l=>{l.disabled=i});let s=document.getElementById("batch-move-select");s&&(s.disabled=i)}let n=document.getElementById("batch-count");n&&(n.textContent=`${e} selected`);let r=document.getElementById("select-all-check");if(r){let i=a.visibleIds||[];r.checked=i.length>0&&i.every(s=>a.selectedIds.includes(s))}let o=document.getElementById("batch-move-select");o&&(o.innerHTML='<option value="">Move to folder\u2026</option>'+(a.folders||[]).map(i=>`<option value="${I(i.id)}" title="${I(i.name)}">${h(i.name)}</option>`).join(""),o.value="")}function kr(e){if(!e||e.value==null)return"";let t=String(e.value);return e.type==="date"&&Le(t)?pe(t):t}var an=2;function $r(e){if(!e.length)return"";if(e.length<=an)return e.map(o=>`<span class="tag">${h(o)}</span>`).join("");let t=e.slice(0,an),n=e.slice(an),r=n.map(o=>h(o)).join(`
+`);return t.map(o=>`<span class="tag">${h(o)}</span>`).join("")+`<span class="tag tag-more" data-tip="${I(r)}">+${n.length}</span>`}function sn(){let e=a.advancedSearch||{};return(e.inFields||[]).length>0||!!e.dateFrom||!!e.dateTo}function Nr(){let e=document.getElementById("search-adv-toggle"),t=sn();e&&(e.classList.toggle("active",t),e.title=t?"Advanced search - filters active":"Advanced search");let n=document.getElementById("adv-date-warning");if(n){let{dateFrom:r,dateTo:o}=a.advancedSearch||{},i=!!r&&!!o&&r>o;n.textContent=i?"\u201CFrom\u201D is after \u201CTo\u201D - no entry can match this range.":"",n.classList.toggle("hidden",!i)}}function V(){let e=Ee(),t=he(a,e);{t=Fr(t);let c=document.getElementById("sort-select");c&&(c.value=`${a.sort.field}:${a.sort.dir}`)}let n=[],r=new Map;{let c=Et(t);a.viewSettings.previewFields=Qn(c,t.length,a.viewSettings.previewFields),n=a.viewSettings.previewFields,r=new Map(c.map(m=>[m.key,m.label]))}ra();let o=Ne(t);a.pagination.page>o&&(a.pagination.page=Math.max(1,o));let i=Jn(t);a.visibleIds=i.map(c=>c.id);let s=document.getElementById("entries-head"),l=document.getElementById("entries-list");if(document.getElementById("entries-count").textContent=N(t.length,"entry","entries"),Nr(),i.length===0){s&&(s.style.display="none");let c=a.entries.length===0,m=!!e.trim()||a.activeTagFilters.length>0||!!a.activeFolderFilter||sn(),y="";c?y='<button class="btn btn-primary btn-sm" data-action="entry-new">\uFF0B Add first entry</button>':m&&(y='<button class="btn btn-secondary btn-sm" data-action="filters-clear-all">Clear all filters</button>'),l.innerHTML=`
+      <div class="empty-state">
+        <div class="icon">${c?"\u{1F4CB}":"\u{1F50D}"}</div>
+        <p>${c?"No entries yet":"Nothing found"}</p>
+        ${y}
+      </div>`,nn(0),a.previewFlashKey=null,on();return}s&&(s.style.display="grid",s.className=`entries-head cols-${n.length}`,s.innerHTML=`
+      <div class="eh-cell"></div>
+      <div class="eh-cell">Name</div>
+      ${n.map(c=>`<div class="eh-cell" data-pkey="${I(c)}">${h(r.get(c)||c)}</div>`).join("")}
+      <div class="eh-cell"></div>
+      <div class="eh-cell">Tags</div>
+      <div class="eh-cell"></div>`);let d=a.viewSettings.dateMode||"created";l.innerHTML=i.map(c=>{let m=I(c.id),y=a.selectedIds.includes(c.id),p=`<input type="checkbox" class="row-select" data-action="toggle-select" data-id="${m}"${y?" checked":""}>`,f=`<button class="btn-icon" title="View" data-action="view" data-id="${m}">\u{1F441}</button>`,b=`
+          <button class="btn-icon" title="Edit" data-action="edit" data-id="${m}">\u270F\uFE0F</button>
+          <button class="btn-icon" title="Delete" data-action="delete" data-id="${m}">\u{1F5D1}</button>`,T=d==="modified"?c.updatedAt:c.createdAt,x=T?ot(new Date(T)):"",$=n.map(E=>{let S=(c.fields||[]).find(g=>!g.encrypted&&ye(g.label)===E);return`<div class="grid-cell preview-cell" data-pkey="${I(E)}">${h(kr(S))}</div>`}).join("");return`
+      <div class="entry-card entry-row cols-${n.length}${y?" selected":""}" data-id="${m}" data-action="view">
+        <div class="grid-cell check-cell">${p}</div>
+        <div class="grid-cell name-cell">
+          <div class="icon">${Dr(c.name)}</div>
+          <div class="name-date">
+            <div class="name" title="${I(c.name||"Untitled")}">${h(c.name||"Untitled")}</div>
+            <div class="meta">${h(x)}</div>
+          </div>
+        </div>
+        ${$}
+        <div class="grid-cell spacer-cell"></div>
+        <div class="grid-cell tags-cell" data-action="noop">${$r(c.tags||[])}</div>
+        <div class="grid-cell actions-cell">${f}${b}</div>
+      </div>`}).join(""),nn(t.length),na(),on()}function na(){let e=a.previewFlashKey;a.previewFlashKey=null,e&&document.querySelectorAll("#entries-head [data-pkey], #entries-list .preview-cell[data-pkey]").forEach(t=>{t.dataset.pkey===e&&t.classList.add("col-flash")})}function ra(){let e=document.getElementById("page-title");if(!e)return;let t=a.activeFolderFilter?(a.folders||[]).find(n=>n.id===a.activeFolderFilter):null;t?e.innerHTML=`<button type="button" class="page-title-folder" data-action="folder-clear" title="Back to all entries">\u{1F4C1} ${h(t.name)}</button>`:e.textContent="All entries"}function we(){document.getElementById("login-screen").style.display="none",document.getElementById("app-screen").style.display="flex",ge(),mt(),wr(),O(),De(),wt(),V(),ft()}function Vr(){let e=document.getElementById("dynamic-fields-container");e&&e.querySelectorAll(".field-value-input").forEach(o=>{o.value=""});let t=document.getElementById("mp-input");t&&(t.value="");let n=document.getElementById("mp-secret-input");n&&(n.value="");let r=document.getElementById("view-body");r&&(r.innerHTML="")}function Dr(e){let t=(e||"?").trim().charAt(0).toUpperCase()||"\u{1F511}";return h(t)}function Pr(e){return e>=3600?e/3600+" hour":Math.round(e/60)+" min"}function Ft(){let e=document.getElementById("autosave-warn");if(!e)return;let t=document.getElementById("setting-timeout"),n=document.getElementById("setting-autosave"),r=t?parseInt(t.value,10)||0:a.settings.timeout||0,o=n?parseInt(n.value,10)||0:a.settings.autoSave||0,i=o>0&&r>0&&r<o;e.classList.toggle("hidden",!i),i&&(e.textContent=`\u26A0\uFE0F Auto-logout (${Pr(r)}) is shorter than the auto-save interval (${Pr(o)}): the vault will lock before auto-save can run, so unsaved changes may be lost.`)}function Re(){document.getElementById("setting-timeout").value=String(a.settings.timeout),document.getElementById("setting-iterations").value=String(a.settings.iterations),document.getElementById("setting-autosave").value=String(a.settings.autoSave||0),Ft()}function Hr(){a.settings.timeout=parseInt(document.getElementById("setting-timeout").value,10)||0;let e=parseInt(document.getElementById("setting-iterations").value,10);e>=Ye&&(a.settings.iterations=e),a.settings.autoSave=parseInt(document.getElementById("setting-autosave").value,10)||0,Ft()}function Oe(e){let t=document.getElementById("secret-counter");if(!t)return;let n=Math.min(le(e).split("").filter(r=>Ce.includes(r)).length,20);t.textContent=`${n}/${20}`}function Q(){let e=document.getElementById("secret-saved-check").checked,t=!0;ne()==="custom"&&(t=W(document.getElementById("custom-secret-key-input").value).valid),document.getElementById("secret-continue-btn").disabled=!e||!t}function ln(){let e=document.getElementById("secret-saved-check");e&&(e.checked=!1),Q()}function Ct(){let e=document.getElementById("tags-container");e.querySelectorAll(".tag").forEach(n=>n.remove());let t=document.getElementById("tags-input");a.currentTags.forEach((n,r)=>{let o=document.createElement("span");o.className="tag",o.innerHTML=`${h(n)} <button type="button" data-action="tag-remove" data-index="${r}">\xD7</button>`,e.insertBefore(o,t)})}function Or(e){a.currentTags.splice(e,1),Ct()}function _r(e){if(e.key==="Enter"){e.preventDefault();let t=e.target.value.split(",").map(n=>n.trim().toLowerCase()).filter(Boolean);for(let n of t)a.currentTags.includes(n)||a.currentTags.push(n);Ct(),e.target.value=""}}function Ur(e,t){let n=document.getElementById(e);n.type==="password"?(n.type="text",t.textContent="\u{1F648}"):(n.type="password",t.textContent="\u{1F441}")}function be(){let e=document.getElementById("dynamic-fields-container");if(!e)return;let t=e.querySelectorAll(".field-row"),n=0;t.forEach(o=>{let i=o.dataset.fieldId,s=a.currentFields.find(m=>m.id===i);if(!s||s.type!=="password")return;let l=o.querySelector(".field-value-input");if(!l)return;let d=l.value,c=0;d.length>=8&&c++,d.length>=12&&c++,d.length>=16&&c++,/[a-z]/.test(d)&&/[A-Z]/.test(d)&&c++,/\d/.test(d)&&c++,/[^a-zA-Z0-9]/.test(d)&&c++,c>n&&(n=c)}),document.querySelectorAll(".strength-bar-dynamic").forEach(o=>{let i=Math.min(100,n/6*100);o.style.width=i+"%",i<30?o.style.background="var(--danger)":i<60?o.style.background="var(--warning)":o.style.background="var(--success)"})}function oa(e){let t=e.columns||[],n=e.rows||[],r=`<tr>${t.map(i=>`<th>${h(i)}</th>`).join("")}</tr>`,o=n.map(i=>`<tr>${t.map((s,l)=>`<td>${h(i[l]||"")}</td>`).join("")}</tr>`).join("");return`<table class="view-table">${r}${o}</table>`}function aa(e){let t=String(e||"").trim();return t?/^(https?|ftps?|wss?|mailto|tel):/i.test(t)?t:"https://"+t:""}function ia(e){let t=o=>String(o??"").replace(/\t/g," "),r=[(e.columns||[]).map(t).join("	")];return(e.rows||[]).forEach(o=>r.push((o||[]).map(t).join("	"))),r.join(`
+`)}var Wr='<span class="masked-placeholder" aria-label="Hidden value">\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022</span>',_e=new Map;function qr(e){let t=e?.dataset.target,n=t&&document.getElementById(t);if(!n||!_e.has(t))return;let r=!n.classList.contains("revealed");n.innerHTML=r?_e.get(t):Wr,n.classList.toggle("revealed",r),e.textContent=r?"\u{1F648}":"\u{1F441}"}function Kr(){_e.clear()}function jr(e){let t=document.getElementById("view-title");t.textContent=e.name||"Untitled",t.title=e.name||"";let n=document.getElementById("view-body"),r=[];e.fields.forEach(o=>{if(o.type==="table"){r.push({label:o.label||q(o.type),value:oa(o),copy:!0,copyText:ia(o),html:!0});return}let i=o.value||"-";o.type==="date"&&o.value&&Le(o.value)&&(i=pe(o.value));let s=o.type==="url"&&o.value?aa(o.value):null;s&&(i=s),r.push({label:o.label||q(o.type),value:i,copy:!!o.value,sensitive:!!o.encrypted&&!!o.value,multiline:o.type==="multiline",link:s,copyText:o.encrypted&&o.value?String(i):void 0})}),e.tags&&e.tags.length&&r.push({label:"Tags",value:e.tags.map(o=>h(o)).join(" "),copy:!0,copyText:e.tags.join(", "),html:!0}),r.push({label:"Created",value:e.createdAt?at(new Date(e.createdAt)):"-",copy:!1,muted:!0}),r.push({label:"Modified",value:e.updatedAt?at(new Date(e.updatedAt)):"-",copy:!1,muted:!0}),_e.clear(),n.innerHTML=r.map((o,i)=>{let s=`view-val-${i}`,l;o.html?l=o.value:o.link?l=`<a class="view-link" href="${I(o.link)}" target="_blank" rel="noopener noreferrer">${h(o.value)}</a>`:l=h(o.value),o.sensitive&&(_e.set(s,l),l=Wr);let d=o.multiline?"view-value-multiline":o.muted?"view-value-muted":"",c=o.sensitive?' class="masked-sensitive"':"",m=o.sensitive?`<button type="button" class="reveal-btn" data-action="reveal" data-target="${s}" title="Show / hide">\u{1F441}</button>`:"",y=o.copy?`<button type="button" class="copy-btn" data-copy-target="${s}" title="Copy">\u{1F4CB}</button>`:"",p=m||y?`<div class="view-value-actions">${m}${y}</div>`:"";return`<div class="view-field"><div class="view-label">${h(o.label)}</div>
+      <div class="view-value ${d}"><span id="${s}"${c}>${l}</span>${p}</div></div>`}).join(""),r.forEach((o,i)=>{if(!o.copy)return;let s=n.querySelector(`[data-copy-target="view-val-${i}"]`);s&&s.addEventListener("click",()=>{let l=document.getElementById(`view-val-${i}`);rt(o.copyText||(l?l.textContent:""))})})}function j(e,t){let n=(e||"").trim(),r=(t.label||"").trim();if(!r)return"";let o=r.toLowerCase();return n?`${n} ${o}`:o}function xt(e,t,n){let r=n.querySelector(".field-value-input");r&&((r.value||"").trim().length>0||(r.placeholder=j(e,t)))}function _({className:e,title:t,getMasked:n,setMasked:r,hideWhenUnmasked:o=!1,tabIndex:i=-1}){let s=document.createElement("button");s.type="button",s.tabIndex=i,s.className=e,t&&(s.title=t);let l=()=>{s.textContent=n()?"\u{1F441}":"\u{1F648}"};return l(),s.addEventListener("click",()=>{r(!n()),l()}),{btn:s,setMasked:c=>{r(c),l(),o&&(s.style.display=n()?"":"none")}}}function At(e,t,n){let r=document.createElement("div");r.className="password-field";let{btn:o,setMasked:i}=_({className:"toggle-vis",title:"Show / hide value",getMasked:()=>e.type==="password",setMasked:s=>{e.type=s?"password":t},hideWhenUnmasked:!0});return r.appendChild(e),r.appendChild(o),n.appendChild(r),i}function Ue(e,t){let{valueWrap:n,api:r}=t,o=e.type==="url"?"url":e.type==="email"?"email":"text",i=document.createElement("input");i.type=o,i.className="input field-value-input",i.value=e.value,i.placeholder=j(document.getElementById("entry-name")?.value,e),i.addEventListener("input",l=>{e.value=l.target.value,r.onValueChange()});let s=At(i,o,n);return e.encrypted&&s(!0),s}function Xr(e,t){let{valueWrap:n,api:r}=t,o=document.createElement("textarea");o.className="input field-value-input",o.value=e.value,o.placeholder=j(document.getElementById("entry-name")?.value,e),o.rows=3,o.addEventListener("input",d=>{e.value=d.target.value,r.onValueChange()});let i=document.createElement("div");i.className="password-field multiline-mask-wrap",i.appendChild(o);let{btn:s,setMasked:l}=_({className:"toggle-vis",title:"Show / hide value",getMasked:()=>o.classList.contains("field-masked-blur"),setMasked:d=>{o.classList.toggle("field-masked-blur",d)},hideWhenUnmasked:!0});return i.appendChild(s),l(!!e.encrypted),n.appendChild(i),l}function Gr(e,t){let{valueWrap:n,api:r}=t,o=document.createElement("div");o.className="password-field";let i=document.createElement("input");i.type="password",i.className="input field-value-input",i.value=e.value,i.placeholder=j(document.getElementById("entry-name")?.value,e),i.addEventListener("input",c=>{e.value=c.target.value,be(),r.onValueChange()}),o.appendChild(i);let{btn:s}=_({className:"toggle-vis",getMasked:()=>i.type==="password",setMasked:c=>{i.type=c?"password":"text"}});o.appendChild(s),n.appendChild(o);let l=document.createElement("div");l.className="password-strength";let d=document.createElement("div");return d.className="password-strength-bar strength-bar-dynamic",l.appendChild(d),n.appendChild(l),null}function zr(e,t){let{valueWrap:n,api:r}=t,o=document.createElement("input");o.type="text",o.inputMode="numeric",o.pattern="[0-9]*",o.className="input field-value-input",o.value=e.value,o.placeholder=j(document.getElementById("entry-name")?.value,e),o.addEventListener("input",s=>{s.target.value=s.target.value.replace(/[^0-9]/g,""),e.value=s.target.value,r.onValueChange()});let i=At(o,"text",n);return e.encrypted&&i(!0),i}function Yr(e,t){let{valueWrap:n,api:r}=t;if(e.withTime&&e.timeValue){let g=String(e.value||"").slice(0,10);/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(e.value||""))||(e.value=`${g}T${e.timeValue}`)}delete e.timeValue;let o=document.createElement("div");o.className="date-field-wrap";let i=!1,{btn:s,setMasked:l}=_({className:"toggle-vis",title:"Show / hide value",getMasked:()=>i,setMasked:g=>{i=g,o.querySelectorAll(".field-value-input").forEach(v=>v.classList.toggle("field-masked-blur",g))},hideWhenUnmasked:!0}),d=()=>String(e.value||"").slice(0,10),c=()=>{let g=/^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/.exec(String(e.value||""));return g?g[1]:""},m=/^([01]\d|2[0-3]):([0-5]\d)$/,y="",p=null,f=g=>{let v=String(g).replace(/\D/g,"").slice(0,4);return v.length>2?`${v.slice(0,2)}:${v.slice(2)}`:v},b=()=>{let g=x.value;e.value=g?e.withTime&&y?`${g}T${y}`:g:"",r.onValueChange()},T=()=>{if(!p)return;let g=p.value.trim();if(g===""){y="",e.value=d()||"",r.onValueChange();return}if(!m.test(g)){p.value=y,u("Use HH:MM (00:00\u201323:59)","error");return}y=g;let v=d();e.value=v?`${v}T${g}`:"",r.onValueChange()},x=document.createElement("input");x.type="date",x.className="input field-value-input",x.value=/^\d{4}-\d{2}-\d{2}/.test(String(e.value||""))?d():"",x.addEventListener("input",b),x.addEventListener("change",b);let $=document.createElement("div");$.className="password-field",$.appendChild(x),$.appendChild(s),o.appendChild($);let E=document.createElement("label");E.className="field-time-check",E.innerHTML=`<input type="checkbox" ${e.withTime?"checked":""}> Include time`,o.appendChild(E);let S=()=>{p&&(p.remove(),p=null),e.withTime&&(p=document.createElement("input"),p.type="text",p.inputMode="numeric",p.className="input field-value-input field-time-input",p.placeholder="HH:MM",p.maxLength=5,p.spellcheck=!1,p.classList.toggle("field-masked-blur",i),y=c(),p.value=y,p.addEventListener("input",()=>{let g=p.selectionStart??p.value.length,v=p.value.length,B=f(p.value);if(B!==p.value){let H=Math.max(0,Math.min(B.length,g+(B.length-v)));p.value=B;try{p.setSelectionRange(H,H)}catch{}}m.test(B)&&T()}),p.addEventListener("keydown",g=>{if(g.key!=="Backspace"||p.selectionStart!==p.selectionEnd)return;let v=p.selectionStart;if(v>0&&p.value[v-1]===":"){g.preventDefault();let B=f(p.value.slice(0,v-2)+p.value.slice(v));p.value=B;let H=Math.max(0,Math.min(B.length,v-1));try{p.setSelectionRange(H,H)}catch{}}}),p.addEventListener("change",T),p.addEventListener("blur",T),o.insertBefore(p,E))};return E.querySelector("input").addEventListener("change",g=>{if(e.withTime=g.target.checked,!g.target.checked){let v=d();v&&String(e.value||"")!==v&&(e.value=v)}S(),r.onValueChange()}),S(),n.appendChild(o),l(!!e.encrypted),l}function Qr(e,t){let{valueWrap:n,row:r,api:o}=t;(!Array.isArray(e.columns)||!e.columns.length)&&(e.columns=["Column 1","Column 2"]),(!Array.isArray(e.rows)||!e.rows.length)&&(e.rows=[e.columns.map(()=>"")]);let i=document.createElement("div");i.className="tbl";let s=!!e.encrypted,l=()=>{i.querySelectorAll(".tbl-cell-input").forEach(f=>{f.type=s?"password":"text"})},d=()=>{i.innerHTML="";let f=`repeat(${e.columns.length}, minmax(0, 1fr)) 34px`,b=document.createElement("div");b.className="tbl-head",b.style.gridTemplateColumns=f,e.columns.forEach(($,E)=>{let S=document.createElement("div");S.className="tbl-hcell";let g=document.createElement("input");g.className="input input--borderless tbl-col-input",g.value=$,g.placeholder=`Column ${E+1}`,g.addEventListener("input",B=>{e.columns[E]=B.target.value});let v=document.createElement("button");v.type="button",v.className="tbl-x",v.textContent="\u2715",v.title="Remove column",v.addEventListener("click",()=>{e.columns.length<=1||(e.columns.splice(E,1),e.rows.forEach(B=>B.splice(E,1)),d())}),S.appendChild(g),S.appendChild(v),b.appendChild(S)});let T=document.createElement("button");T.type="button",T.className="tbl-addcol",T.textContent="\uFF0B",T.title="Add column",T.addEventListener("click",()=>{e.columns.push(""),e.rows.forEach($=>$.push("")),d()}),b.appendChild(T),i.appendChild(b),e.rows.forEach(($,E)=>{let S=document.createElement("div");S.className="tbl-row",S.style.gridTemplateColumns=f,e.columns.forEach((v,B)=>{let H=document.createElement("input");H.className="input input--borderless tbl-cell-input",H.value=$[B]||"",H.addEventListener("input",Ge=>{e.rows[E][B]=Ge.target.value,o.onValueChange()}),S.appendChild(H)});let g=document.createElement("button");g.type="button",g.className="tbl-x",g.textContent="\u2715",g.title="Remove row",g.addEventListener("click",()=>{e.rows.length<=1||(e.rows.splice(E,1),d())}),S.appendChild(g),i.appendChild(S)});let x=document.createElement("button");x.type="button",x.className="tbl-addrow",x.textContent="\uFF0B Add row",x.addEventListener("click",()=>{e.rows.push(e.columns.map(()=>"")),d()}),i.appendChild(x),l()};d(),n.appendChild(i);let c={setMasked:f=>{s=!!f,l()},getMasked:()=>s},{btn:m,setMasked:y}=_({className:"btn-icon field-eye-btn",title:"Show / hide values",getMasked:()=>c.getMasked(),setMasked:f=>{c.setMasked(f)},hideWhenUnmasked:!0,tabIndex:0}),p=r.querySelector(".field-del-btn");return p&&p.insertAdjacentElement("beforebegin",m),y(!!e.encrypted),y}function Se(){let e=document.getElementById("entry-modal");if(!e)return;cn();let t=e.querySelector(".modal-header .btn-icon");t&&(t.tabIndex=-1);let n=[],r=i=>{i&&!n.includes(i)&&n.push(i)},o=[...e.querySelectorAll("#dynamic-fields-container .field-row")];r(document.getElementById("entry-name"));for(let i of o)r(i.querySelector(".field-label-input")),i.querySelector(".tbl-col-input")?(i.querySelectorAll(".tbl-col-input").forEach(r),i.querySelectorAll(".tbl-cell-input").forEach(r)):i.querySelectorAll(".field-value-input, .bip39-word-input").forEach(r),i.querySelectorAll(".field-enc-toggle input[type=checkbox], .field-time-check input[type=checkbox], select.select, .bip39-eye, .field-eye-btn, .tbl-addcol, .tbl-x, .tbl-addrow").forEach(r),r(i.querySelector(".field-del-btn"));r(e.querySelector(".add-field-btn")),r(document.getElementById("tags-input")),e.querySelectorAll(".modal-footer button").forEach(r),n.forEach((i,s)=>{i.tabIndex=s+1,i.setAttribute("data-tabseq","1")})}function cn(){let e=document.getElementById("entry-modal");e&&e.querySelectorAll("[data-tabseq]").forEach(t=>t.removeAttribute("tabindex"))}function Jr(e,t){let{valueWrap:n,api:r}=t,o=[12,15,18,21,24],i=(e.value||"").trim().split(/\s+/).filter(Boolean);o.includes(e.wordCount)||(e.wordCount=o.includes(i.length)?i.length:12);let s=document.createElement("div");s.className="bip39-wrap";let l=document.createElement("div");l.className="bip39-controls";let d=document.createElement("span");d.className="bip39-controls-label",d.textContent="Words:";let c=document.createElement("select");c.className="select",o.forEach(E=>{let S=document.createElement("option");S.value=String(E),S.textContent=String(E),E===e.wordCount&&(S.selected=!0),c.appendChild(S)});let m=document.createElement("div");m.className="bip39-grid";let y=!!e.encrypted,p=()=>{m.querySelectorAll(".bip39-word-input").forEach(E=>{E.type=y?"password":"text"})},{btn:f,setMasked:b}=_({className:"bip39-eye",title:"Show / hide all words",getMasked:()=>y,setMasked:E=>{y=!!E,p()},hideWhenUnmasked:!0,tabIndex:0}),T=document.createElement("span");T.className="bip39-status",l.appendChild(d),l.appendChild(c),l.appendChild(f),l.appendChild(T),s.appendChild(l),s.appendChild(m);let x=()=>{let S=[...m.querySelectorAll(".bip39-word-input")].map(v=>v.value.trim().toLowerCase());e.value=S.join(" ").trim();let g=S.filter(Boolean).length;T.textContent=`${g}/${e.wordCount}`,T.style.color=g===e.wordCount?"var(--success)":"var(--text3)",r.onValueChange()},$=()=>{m.innerHTML="",i=(e.value||"").trim().split(/\s+/).filter(Boolean);for(let E=0;E<e.wordCount;E++){let S=document.createElement("div");S.className="bip39-cell";let g=document.createElement("span");g.className="bip39-num",g.textContent=String(E+1);let v=document.createElement("input");v.type=y?"password":"text",v.className="input bip39-word-input",v.autocomplete="off",v.spellcheck=!1,v.value=i[E]||"",v.addEventListener("input",x),v.addEventListener("paste",B=>{let Ge=(B.clipboardData||window.clipboardData).getData("text").trim().split(/\s+/).filter(Boolean);if(Ge.length<=1)return;B.preventDefault();let bn=[...m.querySelectorAll(".bip39-word-input")];Ge.forEach((Vo,Sn)=>{bn[E+Sn]&&(bn[E+Sn].value=Vo.toLowerCase())}),x()}),S.appendChild(g),S.appendChild(v),m.appendChild(S)}x(),Se()};return c.addEventListener("change",()=>{e.wordCount=parseInt(c.value,10),$()}),$(),b(!!e.encrypted),n.appendChild(s),E=>b(E)}var sa={text:Ue,url:Ue,email:Ue,multiline:Xr,password:Gr,numeric:zr,date:Yr,table:Qr,bip39:Jr};function Zr(e,t){return(sa[e.type]||Ue)(e,t)}function ie(){let e=document.querySelector('[data-action="entry-save"]');if(!e)return;let t=document.getElementById("entry-name")?.value||"",n=t.trim().length>0&&!t.startsWith(" "),r=yt(t),o=document.getElementById("entry-name-error");o&&(o.textContent=r,o.classList.toggle("hidden",!r));let i=a.currentFields.length>0&&a.currentFields.every(gt),s=a.currentFields.every(c=>(c.label||"").trim().length>0),l=a.currentFields.every(c=>c.type!=="date"||vt(c.value)),d=!0;for(let c of a.currentFields){let m=ve(c.label)||$e(c);m&&(d=!1);let p=document.querySelector(`.field-row[data-field-id="${CSS.escape(c.id)}"]`)?.querySelector(".field-length-error");p&&(p.textContent=m,p.classList.toggle("hidden",!m))}e.disabled=!1,e.classList.toggle("is-incomplete",!(n&&!r&&i&&s&&l&&d))}function Bt(e){let t=document.getElementById("dynamic-fields-container"),n=document.createElement("div");n.className="field-row",n.dataset.fieldId=e.id,n.addEventListener("dragover",f=>{!We||We===e.id||(f.preventDefault(),f.dataTransfer.dropEffect="move",n.classList.add("drag-over"))}),n.addEventListener("dragleave",()=>n.classList.remove("drag-over")),n.addEventListener("drop",f=>{f.preventDefault(),n.classList.remove("drag-over"),la(We,e.id)});let r=document.createElement("div");r.className="field-head";let o=document.createElement("span");o.className="field-drag-handle",o.title="Drag to reorder",o.setAttribute("draggable","true"),o.innerHTML='<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><circle cx="2" cy="3" r="1.3"/><circle cx="8" cy="3" r="1.3"/><circle cx="2" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="2" cy="13" r="1.3"/><circle cx="8" cy="13" r="1.3"/></svg>',o.addEventListener("dragstart",f=>{We=e.id,f.dataTransfer.effectAllowed="move",f.dataTransfer.setData("text/plain",e.id);try{f.dataTransfer.setDragImage(n,20,20)}catch{}requestAnimationFrame(()=>n.classList.add("dragging"))}),o.addEventListener("dragend",()=>{We=null,n.classList.remove("dragging"),document.querySelectorAll(".field-row.drag-over").forEach(f=>f.classList.remove("drag-over"))}),r.appendChild(o);let i=document.createElement("span");i.className="field-type-badge",i.textContent=`${On(e.type)} ${q(e.type)}`,i.title="Field type",r.appendChild(i);let s=null,l=document.createElement("label");l.className="field-enc-toggle",l.innerHTML=`<input type="checkbox" ${e.encrypted?"checked":""}> Encrypted`,r.appendChild(l);let d=document.createElement("input");d.type="text",d.className="input field-label-input",d.value=e.label,d.placeholder="Field name",d.title="Field name",r.appendChild(d);let c=document.createElement("span");c.className="field-head-spacer",r.appendChild(c);let m=document.createElement("button");m.type="button",m.className="btn-icon field-del-btn",m.textContent="\u2715",m.title="Remove field",r.appendChild(m),n.appendChild(r);let y=document.createElement("div");y.className="field-value-wrap",s=Zr(e,{row:n,valueWrap:y,api:{onValueChange:ie}}),l.querySelector("input").addEventListener("change",f=>{e.encrypted=f.target.checked,s&&s(f.target.checked)}),d.addEventListener("input",f=>{e.label=f.target.value,xt(document.getElementById("entry-name")?.value,e,n),ie()}),m.addEventListener("click",()=>{a.currentFields=a.currentFields.filter(f=>f.id!==e.id),Lt(),ie()}),n.appendChild(y);let p=document.createElement("div");p.className="field-length-error hidden",n.appendChild(p),t.appendChild(n)}function dn(){let e=document.getElementById("dynamic-fields-container");e.innerHTML="",a.currentFields=[]}function Lt(){let e=document.getElementById("dynamic-fields-container");e&&(e.innerHTML="",a.currentFields.forEach(t=>Bt(t)),be(),ie(),Se())}var We=null;function la(e,t){if(!e||e===t)return;let n=a.currentFields,r=n.findIndex(s=>s.id===e);if(r<0)return;let[o]=n.splice(r,1),i=n.findIndex(s=>s.id===t);n.splice(i<0?n.length:i,0,o),Lt()}function eo(){return a.currentFields.map(e=>({...e,label:(e.label||"").trim()||q(e.type)}))}var qe=null,se=null;function to(e,t){let n=t.getBoundingClientRect();e.style.position="fixed",e.style.left=`${n.left}px`,e.style.width=`${n.width}px`;let r=e.offsetHeight;e.style.top=n.top>=r+12?`${n.top-r-6}px`:`${Math.max(8,n.bottom+6)}px`}function un(){let e=document.getElementById("field-picker"),t=document.querySelector("#entry-modal .add-field-btn");if(!(!e||!t)){if(e.dataset.open==="1"){J();return}e.innerHTML="",Pn.forEach(n=>{let r=Y[n],o=document.createElement("button");o.type="button",o.className="btn btn-secondary btn-sm",o.innerHTML=`<span>${r.icon}</span> ${r.label}`,o.addEventListener("click",()=>{a.currentFields.push(ke(n)),J(),Lt()}),e.appendChild(o)}),document.body.appendChild(e),e.style.display="block",e.dataset.open="1",to(e,t),se=()=>to(e,t),window.addEventListener("resize",se),window.addEventListener("scroll",se,!0),qe=n=>{!e.contains(n.target)&&!t.contains(n.target)&&J()},setTimeout(()=>document.addEventListener("mousedown",qe),0)}}function J(){let e=document.getElementById("field-picker");e&&(e.style.display="none",e.dataset.open="",se&&(window.removeEventListener("resize",se),window.removeEventListener("scroll",se,!0),se=null),qe&&(document.removeEventListener("mousedown",qe),qe=null))}function no(){return document.getElementById("field-picker")?.dataset.open==="1"}var kt=0;async function pn(e=null){if(kt++,G(),J(),document.getElementById("entry-modal").classList.add("active"),document.getElementById("entry-modal-title").textContent=e?"Edit Entry":"New Entry",document.getElementById("entry-id").value=e||"",document.getElementById("entry-name").value="",dn(),e){let n=await jt(e);if(!n){Te(),u("Entry not found","error");return}document.getElementById("entry-name").value=n.name||"",a.currentTags=[...n.tags||[]],a.currentFields=(n.fields||[]).map(r=>structuredClone(r)),a.currentFields.forEach(r=>Bt(r))}else a.currentTags=[],a.currentFields=[ke("text","Login",""),ke("password","Password","")],a.currentFields.forEach(n=>Bt(n));let t=document.getElementById("entry-name");t.oninput=()=>{let n=document.getElementById("entry-modal-title");n.textContent=t.value.trim()||(e?"Edit Entry":"New Entry"),n.title=t.value.trim(),document.querySelectorAll("#dynamic-fields-container .field-row").forEach(r=>{let o=a.currentFields.find(i=>i.id===r.dataset.fieldId);o&&xt(t.value,o,r)}),ie()},t.oninput(),Ct(),be(),ie(),Se(),Ke=fn(),setTimeout(()=>t.focus(),100)}var Ke=null;function fn(){return JSON.stringify({n:document.getElementById("entry-name")?.value||"",f:a.currentFields,t:a.currentTags,p:document.getElementById("tags-input")?.value||""})}function ro(){if(document.getElementById("entry-modal").classList.contains("active")){if(Ke!==null&&fn()!==Ke){document.getElementById("discard-modal").classList.add("active"),setTimeout(()=>document.getElementById("discard-keep-btn")?.focus(),50);return}Te()}}function Ie(){document.getElementById("discard-modal").classList.remove("active")}function oo(){Ie(),Te()}function Te(){kt++,Ke=null,Ie(),document.getElementById("entry-modal").classList.remove("active"),cn(),J(),dn()}function gn(e){U(),pn(e)}function Z(e,t){if(!e)return;e.scrollIntoView({block:"center",behavior:"smooth"});let n=t?e.querySelector(t):e;n&&n.focus&&n.focus({preventScroll:!0}),e.classList.remove("save-blocker"),e.offsetWidth,e.classList.add("save-blocker"),setTimeout(()=>e.classList.remove("save-blocker"),1600)}var Mt=e=>document.querySelector(`.field-row[data-field-id="${CSS.escape(e.id)}"]`),mn=".field-value-input, .field-time-input, .tbl-cell-input, .bip39-word-input, .tbl-col-input",ca=e=>[...e.querySelectorAll(mn)].find(t=>!t.value.trim())||e.querySelector(mn);async function ao(){G();let e=document.getElementById("entry-id").value,t=document.getElementById("entry-name"),n=t.value,r=n.trim();if(!r){u("Enter a name","error"),Z(t);return}if(n.startsWith(" ")){u("Name must not start with a space","error"),Z(t);return}let o=yt(r);if(o){u(`Entry name: ${o}`,"error"),Z(t);return}if(!a.currentFields.length){u("Add at least one field","error"),Z(document.querySelector("#entry-modal .add-field-btn"));return}let i=a.currentFields.find(f=>!(f.label||"").trim());if(i){u("Every field needs a name","error"),Z(Mt(i),".field-label-input");return}let s=a.currentFields.find(f=>!gt(f));if(s){let f=(s.label||"").trim()||q(s.type),b=s.type==="date"&&s.withTime&&String(s.value||"").trim();u(s.type==="bip39"?`"${f}" needs all ${s.wordCount} words`:b?`"${f}" needs a time (or untick "Include time")`:`"${f}" needs a value`,"error");let T=Mt(s);T&&(Z(T),ca(T)?.focus({preventScroll:!0}));return}let l=a.currentFields.find(f=>f.type==="date"&&!vt(f.value));if(l){u(`"${(l.label||"").trim()}" needs a valid date`,"error"),Z(Mt(l),"input[type=date]");return}let d=a.currentFields.find(f=>ve(f.label)||$e(f));if(d){let f=(d.label||"").trim()||q(d.type);u(`"${f}": ${ve(d.label)||$e(d)}`,"error"),Z(Mt(d),ve(d.label)?".field-label-input":mn);return}Ke=fn();let c=eo(),m=new Date().toISOString(),y={id:e||crypto.randomUUID().replace(/-/g,""),name:r,fields:c,tags:[...a.currentTags],updatedAt:m},p=kt;await D(async()=>{try{let b=(await P()).entries.slice();if(e){let T=b.findIndex(x=>x.id===e);T>=0?(y.createdAt=b[T].createdAt||m,b[T]=y):(y.createdAt=m,b.unshift(y))}else y.createdAt=m,b.unshift(y);await L(b),p===kt&&Te(),F(),u(e?"Entry updated":"Entry created","success")}catch{u("Error saving","error")}})}async function io(e){G();let t=await jt(e);if(!t){u("Entry not found","error");return}jr(t),document.getElementById("view-edit-btn").onclick=()=>{U(),gn(e)};let n=document.getElementById("view-delete-btn");n&&(n.onclick=()=>{U(),yn(e)}),document.getElementById("view-modal").classList.add("active")}function U(){document.getElementById("view-modal").classList.remove("active"),document.getElementById("view-body").innerHTML="",Kr()}function yn(e){a.keyMaterial&&K("Delete this entry?",async()=>{await D(async()=>{let t=await P();t.entries=t.entries.filter(n=>n.id!==e),(a.folders||[]).forEach(n=>{n.entryIds=n.entryIds.filter(r=>r!==e)}),await L(t.entries,{_folders:a.folders})}),F(),u("Entry deleted","success")})}function so(){let e=document.getElementById("view-modal");!e||e.dataset.outsideWired||(e.dataset.outsideWired="1",e.addEventListener("mousedown",t=>{t.target===e&&e.classList.contains("active")&&U()}))}var da=255;function lo(e=""){return e+crypto.randomUUID().replace(/-/g,"")}function co(e,t,n){let r=String(e||"").trim()||"Untitled",o=i=>i.trim().toLowerCase();if(!t.has(o(r)))return t.add(o(r)),r;for(let i=1;;i++){let s=` (${i})`,l=r.slice(0,Math.max(1,n-s.length))+s;if(!t.has(o(l)))return t.add(o(l)),l}}function uo(e,t,n,r=[]){let o=new Set(e.map(m=>String(m.name||"").trim().toLowerCase())),i=new Map,s=n.map(m=>{let y=lo();return m.id!=null&&i.set(m.id,y),{...structuredClone(m),id:y,name:co(m.name,o,da)}}),l=new Set(t.map(m=>String(m.name||"").trim().toLowerCase())),d=new Set,c=(r||[]).map(m=>({id:lo("folder_").slice(0,23),name:co(m.name,l,it),entryIds:(m.entryIds||[]).map(y=>i.get(y)).filter(y=>y&&!d.has(y)&&d.add(y))}));return{entries:[...e,...s],folders:[...t,...c],addedEntries:s.length,addedFolders:c.length}}function mo(e){return!!e&&typeof e=="object"&&typeof e.salt=="string"&&typeof e.iv=="string"&&typeof e.data=="string"}async function po(){if(!a.keyMaterial){u("Login to vault first","error");return}try{let e=A(),t=new Blob([JSON.stringify(e,null,2)],{type:"application/json"});me(`vault-export-${new Date().toISOString().slice(0,10)}.json`,t,"Export complete")}catch{u("Export error","error")}}async function fo(e){let t=e.target.files[0];if(e.target.value="",!t)return;let n;try{n=JSON.parse(await t.text())}catch{u("Invalid file format","error");return}if(!a.keyMaterial){u("Login to vault first","error");return}if(!mo(n)){u("This file isn't a vault backup (use a file made with \xABExport JSON\xBB)","error");return}let r;try{r=await M.decryptPayload(n,a.keyMaterial)}catch{u("Cannot decrypt this backup - it was made with a different master password or secret key","error");return}let o=Array.isArray(r.entries)?r.entries:[],i=Array.isArray(r._folders)?r._folders:[];if(o.length===0){u("No entries in file","info");return}a.pendingImportFolders=i.length>0?i:null,a.entries.length>0?ua(o,i):await $t(o,!0)}function ua(e,t){a.pendingImportEntries=e;let n=t?t.length:0,r=n>0?` and ${N(n,"folder")}`:"";document.getElementById("import-message").textContent=`The file has ${N(e.length,"entry","entries")}${r}. "Add all" keeps your vault and adds everything from the file as new items (names that already exist get a " (1)" suffix). "Replace all" swaps your whole vault for the file.`,document.getElementById("import-modal").classList.add("active")}function ee(){document.getElementById("import-modal").classList.remove("active"),a.pendingImportEntries=null,a.pendingImportFolders=null}async function $t(e,t,n=a.pendingImportFolders){a.pendingImportFolders=null;let r=Array.isArray(n)?n:[];try{let o=null;if(await D(async()=>{let i=await P(),s,l;if(t)o=uo(i.entries,i._folders,e,r),s=o.entries,l=o.folders;else{s=e,l=r;let d=new Set(s.map(c=>c.id));l=Me(l.map(c=>({...c,entryIds:(c.entryIds||[]).filter(m=>d.has(m))})))}await L(s,{_folders:l}),a.folders=l}),F(),t){let i=o.addedFolders?` and ${N(o.addedFolders,"folder")}`:"";u(`Imported ${N(o.addedEntries,"entry","entries")}${i}`,"success")}else u(`Vault replaced: ${N(e.length,"entry","entries")}`,"success")}catch{u("Import error","error")}}function go(e,t){K(`Replace ALL ${a.entries.length} current entries with ${e.length} imported ones?`,()=>$t(e,!1,t))}function yo(){let e=document.getElementById("confirm-password");return{password:document.getElementById("master-password").value,secret:document.getElementById("secret-key").value,confirmPassword:e?e.value:""}}function Nt(){document.getElementById("master-password").value="",document.getElementById("secret-key").value="";let e=document.getElementById("confirm-password");e&&(e.value="");let t=document.getElementById("confirm-pw-error");t&&(t.textContent="",t.style.color=""),En()}function vn(){let e=A(),t=document.getElementById("secret-key-group"),n=e&&te(e);t.style.display=n?"block":"none";let r=document.getElementById("confirm-pw-group");r&&(r.style.display=e?"none":"block");let o=document.getElementById("login-buttons"),i=document.getElementById("login-hint");e?(o&&(o.innerHTML='<button class="btn btn-primary" data-action="login">Login</button>'),i&&(i.textContent="Enter your master password and secret key to unlock this vault."),document.getElementById("master-password").placeholder=""):(document.getElementById("master-password").placeholder="Min. 8 characters",o&&(o.innerHTML='<button class="btn btn-primary" data-action="create-vault">Create Vault</button>'),i&&(i.innerHTML=`Use this file to create your encrypted version.<br>Follow 3 easy steps:<br>1) Enter your master password<br>2) Generate or enter your own secret<br>3) Save your vault file when asked - that file is now your Offline Data Vault.<br>Later changes are saved with <b>\xAB\u{1F4BE} Save File\xBB</b> (not the browser's own "Save as", which can write decrypted data to disk).`))}async function ma(e,t){let{keyMaterial:n,payload:r,usesSecret:o,sessionKey:i}=await Wt(A(),{password:e,secret:t});a.keyMaterial=n,Kt(n,i),a.vaultUsesSecret=o,a.settings=_t(r.settings),a.entries=(Array.isArray(r.entries)?r.entries:[]).map(pt),a.folders=Me(Array.isArray(r._folders)?r._folders:[]),Re()}async function je(){let{password:e,confirmPassword:t}=yo();if(!e.trim()){u("Enter master password","error");return}if(/\s/.test(e)){u("Spaces are not allowed in the password","error");return}if(e.length<8){u("Minimum 8 characters","error");return}if(!t){u("Please confirm your password","error");return}if(e!==t){let r=document.getElementById("confirm-pw-error");r&&(r.textContent="Passwords do not match"),u("Passwords do not match","error");return}Ze({password:e}),hn("random");let n=ze();Ae(n),document.getElementById("new-secret-display").textContent=n,document.getElementById("custom-secret-key-input").value="",document.getElementById("custom-secret-key-input").dataset.lastValue="",document.getElementById("secret-validation-msg").textContent="",Oe(""),document.getElementById("secret-saved-check").checked=!1,Q(),document.getElementById("secret-setup-modal").classList.add("active")}function hn(e){let t=ne()!==e;if(In(e),t){let n=document.getElementById("secret-saved-check");n&&(n.checked=!1)}document.getElementById("random-secret-key-panel").style.display=e==="random"?"block":"none",document.getElementById("custom-secret-key-panel").style.display=e==="custom"?"block":"none",document.getElementById("secret-mode-random").classList.toggle("active",e==="random"),document.getElementById("secret-mode-custom").classList.toggle("active",e==="custom"),e==="custom"&&Oe(document.getElementById("custom-secret-key-input").value),Q()}function vo(){let e=document.getElementById("secret-key");e&&(e.value=ce(e.value))}function En(){let e=document.getElementById("master-password"),t=document.getElementById("mp-counter"),n=document.getElementById("mp-error");if(!e)return;let r=e.value,o=r.length;if(t){let i=o>=8;t.textContent=i?`${o}`:`${o}/8`,t.style.color=i?"var(--success)":"var(--text3)"}n&&(n.textContent=/\s/.test(r)?"Spaces are not allowed in the password":""),wn()}function wn(){let e=document.getElementById("confirm-password"),t=document.getElementById("confirm-pw-error");if(!e||!t)return;let n=e.value;if(!n){t.textContent="",t.style.color="";return}let r=n===document.getElementById("master-password").value;t.textContent=r?"\u2713 Matches":"Passwords do not match",t.style.color=r?"var(--success)":""}function ho(){document.getElementById("secret-setup-modal").classList.remove("active")}async function Dt(){let e=document.getElementById("login-error");e.textContent="";let{password:t,secret:n}=yo();if(!t.trim()){u("Enter master password","error");return}if(!A()){u("Vault not found. Click \xABCreate\xBB","error");return}let r=document.querySelector("#login-buttons .btn-primary");r&&(r.disabled=!0,r.textContent="Verifying\u2026");try{await ma(t,n),Nt(),we(),u("Welcome","success")}catch{let o="Wrong master password or secret key";e.textContent=o,u(o,"error")}finally{r&&(r.disabled=!1,r.textContent="Login")}}var pa=["entries-list","entries-head","tags-filter-chips","view-settings-chips","adv-fields-checks","folder-list-container","folder-assign-results","folder-entries-area","folder-tag-select","batch-move-select","import-message"],fa=["search-input","tag-search-input","folder-search-input","entry-name","tags-input","folder-name-input","folder-assign-search","adv-date-from","adv-date-to"];function ga(){pa.forEach(t=>{let n=document.getElementById(t);n&&(n.innerHTML="")}),fa.forEach(t=>{let n=document.getElementById(t);n&&(n.value="")}),document.querySelectorAll("#tags-container .tag").forEach(t=>t.remove());let e=document.getElementById("page-title");e&&(e.textContent="All entries")}function Vt(){a.keyMaterial=null,kn(),a.entries=[],a.folders=[],a.selectedIds=[],a.currentFields=[],a.currentTags=[],a.pendingImportEntries=null,a.pendingImportFolders=null,Object.assign(a,Qe()),Te(),U(),He(),ae(),Tt(""),ee(),document.querySelectorAll(".modal-overlay.active").forEach(t=>t.classList.remove("active")),Vr(),Nt(),ga();let e=document.getElementById("login-error");e&&(e.textContent=""),document.getElementById("app-screen").style.display="none",document.getElementById("login-screen").style.display="flex",ue()&&clearInterval(ue()),xe(null),vn()}function Eo(){if(!a.keyMaterial){u("Login to vault first","error");return}try{let e=A();if(!e){u("Vault not found","error");return}let t={version:1,vault:e},n=new Blob([JSON.stringify(t)],{type:"application/octet-stream"});me("vault-ios.svault",n,"iOS file downloaded")}catch{u("Export error","error")}}function wo(){Re(),et({timeout:a.settings.timeout,iterations:a.settings.iterations,autoSave:a.settings.autoSave||0}),document.getElementById("settings-modal").classList.add("active")}async function bo(){let e=document.getElementById("settings-modal");if(!e.classList.contains("active"))return;Hr();let t=Tn(),n=!t||t.timeout!==a.settings.timeout||t.iterations!==a.settings.iterations||t.autoSave!==(a.settings.autoSave||0);if(et(null),e.classList.remove("active"),a.keyMaterial&&n)try{await $n(r=>({entries:r.entries,vaultData:null})),ft(),ge(),u("Settings updated","success")}catch{u("Error saving settings","error")}}function Xe(){let e=document.getElementById("settings-modal"),t=e.classList.contains("active");e.classList.remove("active"),t&&(et(null),Re())}function Io(){Ae(ze()),document.getElementById("new-secret-display").textContent=Be(),ln()}function To(){let e=ne()==="custom"?W(document.getElementById("custom-secret-key-input").value).formatted:Be();e&&rt(e)}function Fo(){let e=document.getElementById("custom-secret-key-input"),t=document.getElementById("secret-validation-msg"),n=e.value,r=e.dataset.lastValue||"";e.value=ce(n),e.value!==r&&(e.dataset.lastValue=e.value,ln()),Oe(e.value);let o=W(e.value);t.textContent=o.reason==="char"?o.error:"",Q()}async function Co(){if(!Ut())return;let e;if(ne()==="custom"){let t=W(document.getElementById("custom-secret-key-input").value);if(!t.valid){u(t.error,"error");return}e=t.formatted}else{if(!Be())return;e=Be()}try{a.settings={...de},a.vaultUsesSecret=!0,a.keyMaterial=await M.importKeyMaterial(Ut().password,e),await L([]),document.getElementById("secret-setup-modal").classList.remove("active"),Nt(),Ze(null),Ae(null);let t=await oe({firstSave:!0});t==="downloaded"?(we(),So("downloaded")):(we(),So(t==="saved"?"saved":"pending"))}catch(t){console.error("Vault creation failed:",t),u("Error creating vault: "+(t.message||t),"error")}}function So(e){let t=document.getElementById("first-save-title"),n=document.getElementById("first-save-msg"),r=document.getElementById("first-save-footer");if(e==="saved")t.textContent="\u2705 Vault created and saved",n.innerHTML=`File <b>${h(R()&&R().name||"vault.html")}</b><br><br>This file is linked to this browser tab - while linked, changes are <b>saved automatically</b> (you can also click \xAB\u{1F4BE} Save File\xBB).<br><br>\u{1F511} Secret key cannot be recovered, make sure you saved it.`,r.innerHTML='<button class="btn btn-primary" data-action="first-save-close">Start</button>';else if(e==="downloaded"){let o=ut();t.textContent="\u{1F4E5} File downloaded",n.innerHTML=`File <b>${h(o)}</b> downloaded to your downloads folder.<br><br>You can add and edit entries right here. When you click <b>\xAB\u{1F4BE} Save File\xBB</b> an updated file will be downloaded - replace the previous one.<br><br>For direct saving without download, open the file in Chrome/Edge.<br><br>\u{1F511} Store the secret key separately from the file - without it, data cannot be recovered.`,r.innerHTML='<button class="btn btn-primary" data-action="first-save-close">Start</button>'}else t.textContent="\u26A0\uFE0F File not yet saved",n.innerHTML="Vault created in memory, but <b>not written to disk</b>.<br><br>Click <b>\xAB\u{1F4BE} Save File\xBB</b>, or data will be lost when you close the tab.",r.innerHTML='<button class="btn btn-primary" data-action="first-save-close">Got it</button>';document.getElementById("first-save-modal").classList.add("active")}function Pt(){document.getElementById("first-save-modal").classList.remove("active")}function ya(){let e=document.getElementById("adv-fields-checks");if(!e)return;let t=zn();e.innerHTML=t.map(({key:n,label:r})=>{let o=a.advancedSearch.inFields.includes(n);return`<label><input type="checkbox" value="${I(n)}" ${o?"checked":""}
+      data-change="adv-field" data-label="${I(n)}">${h(r)}</label>`}).join("")}function xo(e){let t=a.advancedSearch.inFields.indexOf(e);t>=0?a.advancedSearch.inFields.splice(t,1):a.advancedSearch.inFields.push(e),a.pagination.page=1,F()}function Ao(){let e=document.getElementById("advanced-search-panel");e.style.display==="none"||!e.style.display?(e.style.display="block",ya(),va()):e.style.display="none"}function va(){let e=document.getElementById("adv-date-from"),t=document.getElementById("adv-date-to"),n=document.getElementById("adv-date-mode");e&&(e.value=a.advancedSearch.dateFrom),t&&(t.value=a.advancedSearch.dateTo),n&&(n.value=a.advancedSearch.dateMode)}function Bo(){let e=document.getElementById("adv-date-from"),t=document.getElementById("adv-date-to"),n=document.getElementById("adv-date-mode");e&&(a.advancedSearch.dateFrom=e.value),t&&(a.advancedSearch.dateTo=t.value),n&&(a.advancedSearch.dateMode=n.value),a.pagination.page=1,F()}function Ht(e,t,n){document.addEventListener(n,r=>{let o=r.target.closest(`[data-${t}]`);if(!o)return;let i=e[o.dataset[t]];i&&i(o,r)})}function Lo({CLICK:e,CHANGE:t,INPUT:n,KEYDOWN:r}){e&&Ht(e,"action","click"),t&&Ht(t,"change","change"),n&&Ht(n,"input","input"),r&&Ht(r,"keydown","keydown")}var w={login:()=>Dt(),"create-vault":()=>je(),"save-file":()=>oe(),"settings-open":()=>wo(),"settings-save":()=>bo(),"settings-close":()=>Xe(),logout:()=>Vt(),"entry-new":()=>pn(),"entry-close":()=>ro(),"discard-keep":()=>Ie(),"discard-confirm":()=>oo(),"entry-save":()=>ao(),"field-picker-open":()=>un(),"view-close":()=>U(),"filters-clear-all":()=>br(),"page-prev":()=>rn(-1),"page-next":()=>rn(1),"secret-mode":e=>hn(e.dataset.mode),"secret-regenerate":()=>Io(),"secret-copy":()=>To(),"secret-continue":()=>Co(),"secret-back":()=>ho(),"mp-close":()=>Ve(),"mp-confirm":()=>zt(),"change-mp-open":()=>or(),"change-mp-close":()=>Pe(),"change-mp-confirm":()=>Yt(),"first-save-close":()=>Pt(),wipe:async()=>{await ar(),Xe()},"pw-toggle":e=>Ur(e.dataset.target,e),view:e=>io(e.dataset.id),edit:e=>gn(e.dataset.id),delete:e=>yn(e.dataset.id),"tag-remove":e=>Or(Number(e.dataset.index)),reveal:e=>qr(e)},Fe={"page-size":e=>Sr(e.value),"secret-check":()=>Q(),"settings-warn":()=>Ft()},Rt={search:e=>bt(e.value),"login-secret-key":()=>vo(),"secret-format":e=>{e.value=ce(e.value)},"custom-secret-key":()=>Fo(),"master-password":()=>En(),"confirm-password":()=>wn()},ha={tags:(e,t)=>_r(t),"mp-confirm":(e,t)=>{t.key==="Enter"&&zt()},"change-mp-confirm":(e,t)=>{t.key==="Enter"&&Yt()},"login-enter":(e,t)=>{t.key==="Enter"&&(A()?Dt():je())},"secret-enter":(e,t)=>{t.key==="Enter"&&A()&&Dt()}};w.export=()=>po(),w["import-open"]=()=>document.getElementById("import-file").click(),w["import-close"]=()=>ee(),Fe.import=(e,t)=>fo(t),w["import-merge"]=async()=>{let e=a.pendingImportEntries,t=a.pendingImportFolders;ee(),e&&await $t(e,!0,t)},w["import-replace"]=()=>{let e=a.pendingImportEntries,t=a.pendingImportFolders;ee(),e&&go(e,t)};w["ios-export"]=()=>Eo();w["clear-tags"]=()=>tr(),w["tag-filter"]=e=>er(e.dataset.tag),Rt["tag-search"]=e=>Zn(e.value);w["adv-toggle"]=()=>Ao(),Fe["adv-field"]=e=>xo(e.dataset.label),Fe["adv-date"]=()=>Bo();w["view-field"]=e=>nr(e.dataset.label),w["date-mode"]=e=>rr(e.dataset.mode);Fe.sort=e=>{Cr(e.value),F()};w["toggle-select"]=e=>xr(e.dataset.id),w["select-all"]=()=>Ar(),w["batch-clear"]=()=>Br(),w["batch-delete"]=()=>Lr(),Fe["batch-move"]=e=>Mr(e.value);w["folder-new"]=()=>Qt(),w["folder-close"]=()=>He(),w["folder-save"]=()=>fr(),w["folder-add-by-tag"]=()=>pr(),w["sidebar-toggle"]=()=>Er(),w["folder-select"]=e=>vr(e.dataset.id),w["folder-clear"]=()=>hr(),w["folder-edit"]=e=>Qt(e.dataset.id),w["folder-delete"]=e=>yr(e.dataset.id),w["folder-delete-close"]=()=>ae(),w["folder-delete-keep"]=()=>tn(!1),w["folder-delete-all"]=()=>tn(!0),w["folder-remove-entry"]=e=>mr(e.dataset.entry),w["folder-assign-add"]=e=>ur(e.dataset.id),Rt["folder-search"]=e=>Tt(e.value),Rt["folder-assign-search"]=e=>dr(e.value);function Mo(){Lo({CLICK:w,CHANGE:Fe,INPUT:Rt,KEYDOWN:ha})}var X=null;function Ea(){return X||(X=document.createElement("div"),X.className="help-tip",X.setAttribute("role","tooltip"),document.body.appendChild(X),X)}function ko(e){let t=Ea();t.textContent=e.getAttribute("data-tooltip")||"",t.style.maxWidth=Math.min(260,window.innerWidth-16)+"px",t.classList.add("active");let n=e.getBoundingClientRect(),r=t.offsetWidth,o=n.left+n.width/2-r/2;o=Math.max(8,Math.min(o,window.innerWidth-r-8)),t.style.left=o+"px",t.style.top=n.bottom+8+"px"}function $o(){X&&X.classList.remove("active")}function No(){document.addEventListener("pointerover",e=>{let t=e.target.closest(".help-icon");t&&ko(t)}),document.addEventListener("pointerout",e=>{let t=e.target.closest(".help-icon");t&&!(e.relatedTarget&&t.contains(e.relatedTarget))&&$o()}),document.addEventListener("focusin",e=>{let t=e.target.closest(".help-icon");t&&ko(t)}),document.addEventListener("focusout",e=>{e.target.closest(".help-icon")&&$o()})}function Do(){document.querySelectorAll("[popover]").forEach(e=>{let t=document.querySelector(`[popovertarget="${e.id}"]`);t&&e.addEventListener("toggle",n=>{if(n.newState!=="open")return;let r=t.getBoundingClientRect(),o=Math.max(8,Math.min(r.left,window.innerWidth-e.offsetWidth-8));e.style.left=o+"px",e.style.top=r.bottom+8+"px"})})}function wa(){document.addEventListener("keydown",e=>{e.key==="Escape"?Ca():e.key==="Tab"&&Ta(e)})}var ba='a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';function Sa(){let e=[...document.querySelectorAll(".modal-overlay.active")];return e.length?e.reduce((t,n)=>(Number(getComputedStyle(n).zIndex)||0)>=(Number(getComputedStyle(t).zIndex)||0)?n:t):null}function Ia(e){let t=[...e.querySelectorAll(ba)].filter(r=>r.offsetParent!==null&&r.tabIndex>=0);return[...t.filter(r=>r.tabIndex>0).sort((r,o)=>r.tabIndex-o.tabIndex),...t.filter(r=>r.tabIndex===0)]}function Ta(e){let t=Sa();if(!t)return;let n=Ia(t);if(!n.length){e.preventDefault();return}let r=n[0],o=n[n.length-1];if(!t.contains(document.activeElement)){e.preventDefault(),(e.shiftKey?o:r).focus();return}!e.shiftKey&&document.activeElement===o?(e.preventDefault(),r.focus()):e.shiftKey&&document.activeElement===r&&(e.preventDefault(),o.focus())}function Fa(){document.querySelectorAll(".modal-overlay > .modal").forEach(e=>{e.setAttribute("role","dialog"),e.setAttribute("aria-modal","true")})}function Ca(){let e=t=>document.getElementById(t)?.classList.contains("active");if(e("discard-modal")){Ie();return}if(no()){J();return}if(e("mp-modal")){Ve();return}if(e("change-mp-modal")){Pe();return}if(e("first-save-modal")){Pt();return}if(e("import-modal")){ee();return}if(e("folder-delete-modal")){ae();return}if(!e("entry-modal")){if(e("settings-modal")){Xe();return}if(e("view-modal")){U();return}}}function xa(){let e=document.getElementById("confirm-password");e&&(e.addEventListener("paste",t=>{t.preventDefault(),u("Paste is disabled here - type the password to confirm","info")}),e.addEventListener("keydown",t=>{t.key==="Enter"&&!A()&&je()}))}function Aa(){window.addEventListener("beforeunload",e=>{a.dirty&&(e.preventDefault(),e.returnValue="")})}function Ba(){let e=["keydown","mousedown","mousemove","touchstart","scroll"];for(let t of e)document.addEventListener(t,G,{passive:!0})}(async function(){{let o=document.documentElement.cloneNode(!0);o.querySelectorAll(".hosted-only").forEach(i=>i.remove()),Cn(o.outerHTML)}if(!!1){if(document.getElementById("login-screen").style.display="flex",document.getElementById("app-screen").style.display="none",!window.crypto||!crypto.subtle){document.getElementById("login-form").innerHTML=`
+        <p class="crypto-error">
+          <b>Cryptography unavailable</b> in this environment.<br><br>
+          Open this file in a newer browser (Safari, Firefox, Chrome/Edge).
+        </p>`;return}vn()}let n=document.getElementById("toast-container");n&&(n.innerHTML="");let r=document.getElementById("view-body");r&&(r.innerHTML=""),Mo(),window.addEventListener("vault-session-expired",Vt),so(),No(),Do(),wa(),Fa(),xa(),Aa(),Ba()})();})();
+
+</script>
+</body>
+</html>

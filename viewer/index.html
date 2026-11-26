@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!-- CSP: the app is fully offline - no network, no external resources. connect-src none blocks fetch/XHR/WebSocket. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Offline Data Vault - Viewer</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  color-scheme: dark;
+  --bg: #000000; --surface: #0f0f0f; --surface2: #171717; --surface3: #1f1f1f;
+  --border: #2a2a2a; --border-strong: #3a3a3a;
+  --text: #f8f8f8; --text2: #a8a8a8; --text3: #727272;
+  /* Accent color: IBM Carbon blue */
+  --accent: #0f62fe; --accent2: #0f62fe; --accent-hover: #0043ce;
+  --accent-soft: #1667e933; --accent-soft-text: #689cf1; --selected-bg: #031532;
+  --danger: #fa4d56; --danger2: #dc2626; --success: #42be65; --warning: #f1c21b;
+  --radius-sm: 6px; --radius: 8px; --radius-md: 12px; --radius-lg: 16px; --radius-pill: 999px;
+  --shadow: 0 16px 48px rgba(0,0,0,0.6); --transition: 0.15s ease;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+  /* Custom select arrow: Opera/Chromium repaint the native arrow gray on hover.
+     URL-encoded so it is safe inside url() in every browser. */
+  --select-arrow: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='10'%20height='6'%20viewBox='0%200%2010%206'%3E%3Cpath%20d='M1%201l4%204%204-4'%20fill='none'%20stroke='%23a8a8a8'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html { font-size: 15px; }
+body {
+  font-family: var(--font);
+  background: var(--bg); color: var(--text); min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+button { cursor: pointer; font-family: inherit; }
+input, textarea, select { font-family: inherit; }
+
+/* Selects: hide the native arrow (Opera/Chromium repaint it gray on hover) and draw our own.
+   The -webkit prefix covers older Safari; color-scheme: dark darkens the popup in Chromium/Firefox. */
+select {
+  -webkit-appearance: none; appearance: none;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  background-size: 10px 6px;
+  cursor: pointer;
+}
+/* Firefox paints the dropdown list from option colors, so pin them to the theme.
+   Harmless in Chromium, which uses color-scheme. */
+select option { background-color: var(--surface2); color: var(--text); }
+
+/* Shared bases: one definition per control type. Context classes add only padding,
+   font-size and width, so the ~15 input and 6 select styles don't repeat the box. */
+.input {
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); outline: none; transition: border-color var(--transition);
+}
+.input:focus { border-color: var(--accent); }
+.input--surface { background: var(--surface2); }
+.input--borderless { background: transparent; border: none; }
+/* Select base: the box only; each context sets its own background, padding and font-size. */
+.select {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); outline: none; cursor: pointer;
+}
+.select:focus { border-color: var(--accent); }
+
+#login-screen {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 100vh; width: 100%; padding: 1rem;
+}
+.login-box {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 2.5rem; width: 100%; max-width: 420px;
+  box-shadow: var(--shadow); text-align: center;
+}
+.login-box .logo { font-size: 3rem; margin-bottom: 0.5rem; }
+.login-box h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+.login-box .subtitle { color: var(--text2); font-size: 0.85rem; margin-bottom: 2rem; text-align: left }
+.login-box .input-group { margin-bottom: 1rem; text-align: left; }
+.login-box label { display: block; font-size: 0.8rem; color: var(--text2); margin-bottom: 0.35rem; }
+/* The box (background, border, radius, color, outline, focus) comes from the shared .input base. */
+.login-box input[type="password"],
+.login-box input[type="text"] {
+  width: 100%; padding: 0.7rem 1rem; font-size: 0.95rem;
+}
+.login-box .password-field input { padding-right: 2.8rem; }
+.login-box .btn-row { display: flex; gap: 0.75rem; margin-top: 1.5rem; }
+.login-box .btn-row button { flex: 1; }
+.login-box .hint { font-size: 0.75rem; color: var(--text3); margin-top: 1.5rem; line-height: 1.5; }
+.crypto-error { color: var(--danger); font-size: 0.9rem; line-height: 1.5; text-align: left; }
+.secret-key-display {
+  font-family: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+  font-size: 1.05rem; letter-spacing: 0.12em; text-align: center;
+  background: var(--bg); border: 1px dashed var(--accent); border-radius: var(--radius);
+  padding: 1rem; margin: 1rem 0; word-break: break-all; color: var(--accent);
+  user-select: all;
+}
+.secret-warning { font-size: 0.82rem; color: var(--warning); line-height: 1.5; margin-bottom: 1rem; }
+.secret-confirm-row { display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.82rem; color: var(--text2); margin: 1rem 0; text-align: left; }
+.secret-confirm-row input { margin-top: 0.2rem; flex-shrink: 0; }
+.secret-mode-row { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.secret-mode-row .btn.active { background: var(--accent2); color: #fff; border-color: var(--accent2); }
+.secret-hint { font-size: 0.75rem; color: var(--text3); line-height: 1.5; margin-top: 0.35rem; }
+.secret-error { font-size: 0.78rem; color: var(--danger); margin-top: 0.35rem; min-height: 1.2em; }
+/* Inline length-limit error under an entry-modal field; hidden until the value is over the cap. */
+.field-length-error { font-size: 0.78rem; color: var(--danger); margin-top: 0.35rem; }
+
+.btn {
+  padding: 0.6rem 1.2rem; border: 1px solid transparent; border-radius: var(--radius);
+  font-size: 0.85rem; font-weight: 600; transition: all var(--transition);
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+}
+.btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-primary:disabled { background: var(--surface3); border-color: var(--border); color: var(--text3); cursor: default; }
+.btn-secondary { background: var(--surface3); color: var(--text); border-color: var(--border); }
+.btn-secondary:hover { background: #2a2a2a; border-color: var(--border-strong); }
+.btn-danger { background: var(--danger2); color: #fff; border-color: var(--danger2); }
+.btn-danger:hover { background: #ef4444; border-color: #ef4444; }
+.btn-danger:disabled { background: var(--surface3); color: var(--text3); border-color: var(--border); cursor: default; }
+.btn-ghost { background: transparent; color: var(--text2); border: none; }
+.btn-ghost:hover { color: var(--text); }
+.btn-sm { padding: 0.35rem 0.7rem; font-size: 0.78rem; }
+.btn-icon {
+  width: 34px; height: 34px; padding: 0; border-radius: var(--radius);
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 1px solid transparent; color: var(--text2);
+  font-size: 1rem; transition: all var(--transition);
+}
+.btn-icon:hover { background: var(--surface2); color: var(--text); border-color: var(--border); }
+
+#app-screen { display: none; width: 100%; padding: 1rem; }
+.app-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 1rem 0; border-bottom: 1px solid var(--border); margin-bottom: 1rem;
+  flex-wrap: wrap; gap: 0.75rem;
+}
+.header-actions { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.search-box {
+  display: flex; align-items: center; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 0 0.75rem; gap: 0.5rem;
+}
+/* The box comes from the shared .input base; input--borderless removes the border and background. */
+.search-box input {
+  padding: 0.55rem 0; font-size: 0.85rem; width: 180px;
+}
+.search-box input::placeholder { color: var(--text3); }
+.search-box svg { color: var(--text3); flex-shrink: 0; }
+
+.toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;
+}
+.toolbar .count { font-size: 0.8rem; color: var(--text3); }
+
+/* Static columns (check/name/tags/actions) keep a constant width; preview columns are the only
+   flexible ones (minmax(150px, 1fr)). The spacer track is always in the DOM: it absorbs free space
+   when no preview is selected, and is 0 wide otherwise. */
+.entries-head, .entry-row {
+  display: grid;
+  grid-template-columns: 28px 300px 1fr 150px 110px;
+  column-gap: 0.75rem;
+  align-items: center;
+}
+.entries-head.cols-1, .entry-row.cols-1 {
+  grid-template-columns: 28px 300px minmax(150px, 1fr) 0 150px 110px;
+}
+.entries-head.cols-2, .entry-row.cols-2 {
+  grid-template-columns: 28px 300px minmax(150px, 1fr) minmax(150px, 1fr) 0 150px 110px;
+}
+
+/* One width floor for the whole main column (bars + table): rows keep their designed width
+   and scroll horizontally inside .main-content when it is narrower. */
+.main-content > *, .entry-row { min-width: 1000px; }
+
+.entries-head {
+  padding: 0 0.85rem 0.45rem;
+  font-size: 0.7rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text3);
+}
+.entries-head .eh-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.entry-row {
+  padding: 0.7rem 0.85rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  cursor: pointer; transition: background var(--transition), border-color var(--transition);
+}
+.entry-row:hover { background: var(--surface2); border-color: var(--border-strong); }
+.entry-row.selected { background: var(--selected-bg); border-color: var(--accent); }
+.entry-row .grid-cell { min-width: 0; }
+.entry-row .check-cell { display: flex; align-items: center; }
+.entry-row .name-cell { display: flex; align-items: center; gap: 0.6rem; }
+.entry-row .name-cell .icon {
+  width: 40px; height: 40px; border-radius: var(--radius); flex-shrink: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; font-weight: 700;
+  background: var(--accent-soft); color: var(--accent-soft-text);
+}
+.entry-row .name-date { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.entry-row .name-date .name { font-weight: 600; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-row .name-date .meta { font-size: 0.78rem; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-row .preview-cell { font-size: 0.88rem; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A newly added preview column flashes for 1 second (from the view-settings toggle). */
+@keyframes col-flash { from { background-color: rgba(15, 98, 254, 0.35); } to { background-color: transparent; } }
+.col-flash { animation: col-flash 1s ease-out; border-radius: var(--radius-sm); }
+.entry-row .tags-cell { display: flex; align-items: center; gap: 0.35rem; cursor: default; }
+/* Entry tags and the "+N" tooltip, shared by the vault row (.entry-row) and the iOS card
+   (.entry-card); one definition so the two sheets can't drift apart. */
+.entry-row .tag, .entry-card .tag {
+  font-size: 0.72rem; padding: 0.2rem 0.6rem; border-radius: var(--radius-pill);
+  background: var(--accent-soft); color: var(--accent-soft-text);
+  white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+.entry-row .tag-more, .entry-card .tag-more { position: relative; cursor: default; flex-shrink: 0; }
+.entry-row .tag-more::after, .entry-card .tag-more::after {
+  content: attr(data-tip);
+  position: absolute; bottom: calc(100% + 8px); right: 0;
+  background: var(--surface3); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  padding: 0.5rem 0.7rem; font-size: 0.75rem; line-height: 1.5; color: var(--text);
+  white-space: pre-line; width: max-content; max-width: 260px;
+  box-shadow: var(--shadow); z-index: 100;
+  opacity: 0; pointer-events: none; transition: opacity 0.12s ease;
+}
+.entry-row .tag-more:hover::after, .entry-card .tag-more:hover::after { opacity: 1; }
+.entry-row .actions-cell { display: flex; gap: 0.15rem; justify-content: flex-end; opacity: 0; transition: opacity var(--transition); }
+.entry-row:hover .actions-cell { opacity: 1; }
+.entry-row .actions-cell .btn-icon { width: 30px; height: 30px; font-size: 0.85rem; }
+
+.empty-state {
+  text-align: center; padding: 3rem 1rem; color: var(--text3);
+}
+.empty-state .icon { font-size: 3rem; margin-bottom: 1rem; }
+.empty-state p { font-size: 0.9rem; margin-bottom: 1rem; }
+
+.modal-overlay {
+  display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+  z-index: 1000; align-items: center; justify-content: center; padding: 1rem;
+  backdrop-filter: blur(4px);
+}
+.modal-overlay.active { display: flex; }
+/* MP confirm and change-MP must stack above the modal that opened them (e.g. Settings);
+   with the same z-index, DOM order would win. */
+#mp-modal, #change-mp-modal, #discard-modal { z-index: 1100; }
+.search-adv-toggle.active { color: var(--accent); position: relative; }
+.search-adv-toggle.active::after {
+  content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--accent);
+}
+.adv-date-warning { color: var(--warning); font-size: 0.78rem; margin: 0.25rem 0 0; }
+.adv-search-actions { justify-content: flex-end; }
+/* Entry modal: saving an incomplete entry flashes the blocking field (saveEntry → flagBlocker). */
+.save-blocker { animation: saveBlockerFlash 1.6s ease; border-radius: var(--radius); }
+@keyframes saveBlockerFlash {
+  0%, 60% { box-shadow: 0 0 0 2px var(--danger); }
+  100% { box-shadow: 0 0 0 2px transparent; }
+}
+[data-action="entry-save"].is-incomplete { opacity: 0.75; }
+.modal {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  width: 100%; max-width: var(--modal-max-width, 560px); max-height: 90vh; overflow-y: auto;
+  box-shadow: var(--shadow); animation: modalIn 0.2s ease;
+}
+.modal-sm { --modal-max-width: 380px; }
+.modal-md { --modal-max-width: 400px; }
+.modal-lg { --modal-max-width: 440px; }
+.modal-xl { --modal-max-width: 460px; }
+.modal-2xl { --modal-max-width: 500px; }
+.modal-body label { color: var(--text2); }
+@keyframes modalIn { from { opacity: 0; transform: scale(0.95) translateY(10px); } to { opacity: 1; transform: none; } }
+.modal-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 1.2rem 1.5rem; border-bottom: 1px solid var(--border);
+}
+/* Titles show entry names (up to 255 chars, possibly without spaces). They shrink and break
+   anywhere instead of stretching the dialog: 3-line cap, ellipsis, full name in the tooltip.
+   The close button never shrinks. */
+.modal-header h2 {
+  font-size: 1.1rem; font-weight: 700; min-width: 0; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+.modal-header > .btn-icon { flex-shrink: 0; }
+.modal-body { padding: 1.5rem; }
+.modal-footer {
+  display: flex; justify-content: flex-end; gap: 0.75rem;
+  padding: 1rem 1.5rem; border-top: 1px solid var(--border);
+}
+.form-group { margin-bottom: 1rem; }
+.form-group label { display: block; font-size: 0.78rem; color: var(--text2); font-weight: 500; }
+/* The box (background, border, radius, color, outline, focus)
+   comes from the shared .input / .select bases. */
+.form-group input, .form-group textarea {
+  width: 100%; padding: 0.6rem 0.85rem; font-size: 0.88rem;
+}
+.form-group select {
+  width: 100%; padding: 0.6rem 0.85rem; padding-right: 2.2rem; font-size: 0.88rem;
+  background-color: var(--bg);
+}
+.form-group textarea { resize: vertical; min-height: 70px; }
+.form-group .row { display: flex; gap: 0.75rem; }
+.form-group .row > * { flex: 1; }
+.password-field { position: relative; }
+.password-field input { padding-right: 2.8rem; }
+.password-field .toggle-vis {
+  position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%);
+  background: none; border: none; color: var(--text3); cursor: pointer; padding: 0.2rem;
+  font-size: 1rem;
+}
+.password-field .toggle-vis:hover { color: var(--text); }
+.multiline-mask-wrap .toggle-vis { top: 0.6rem; transform: none; }
+.field-masked-blur { filter: blur(6px); user-select: none; transition: filter 0.15s ease; }
+.tags-input-wrap {
+  display: flex; flex-wrap: wrap; gap: 0.3rem; padding: 0.3rem 0.5rem;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  min-height: 38px; align-items: center;
+}
+.tags-input-wrap .tag {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  font-size: 0.78rem; padding: 0.25rem 0.6rem; border-radius: var(--radius-pill);
+  background: var(--accent-soft); color: var(--accent-soft-text);
+}
+.tags-input-wrap .tag button {
+  background: none; border: none; color: var(--accent-soft-text); cursor: pointer;
+  font-size: 0.85rem; padding: 0; line-height: 1;
+}
+.tags-input-wrap .tag button:hover { color: #fff; }
+/* The box comes from the shared .input base; input--borderless removes the border and background. */
+.tags-input-wrap input {
+  font-size: 0.82rem; flex: 1; min-width: 80px; padding: 0.2rem 0;
+}
+.password-strength { height: 3px; border-radius: 99px; margin-top: 0.4rem; transition: all 0.3s; }
+.password-strength-bar { height: 100%; border-radius: 99px; transition: all 0.3s; }
+
+.session-bar {
+  position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 999;
+  background: var(--surface2);
+}
+.session-bar .fill {
+  height: 100%; background: var(--accent); transition: width 1s linear;
+  border-radius: 0 99px 99px 0;
+}
+
+.toast-container { position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 2000; display: flex; flex-direction: column; gap: 0.5rem; }
+.toast {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0.7rem 1rem; font-size: 0.82rem; color: var(--text);
+  box-shadow: var(--shadow); animation: toastIn 0.3s ease;
+  display: flex; align-items: center; gap: 0.5rem;
+}
+@keyframes toastIn { from { opacity: 0; transform: translateX(20px); } }
+.toast.success { border-left: 3px solid var(--success); }
+.toast.error { border-left: 3px solid var(--danger); }
+.toast.info { border-left: 3px solid var(--accent); }
+.folder-move-hint { color: var(--text3); font-size: 0.75rem; }
+.toast .toast-link { margin-left: 0.5rem; color: var(--accent); white-space: nowrap; text-decoration: underline; }
+
+.view-field { margin-bottom: 1rem; }
+.view-field .view-label { font-size: 0.72rem; color: var(--text3); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.3rem; }
+.view-field .view-value {
+  font-size: 0.95rem; color: var(--text); word-break: break-all;
+  background: var(--bg); padding: 0.6rem 0.85rem; border-radius: var(--radius);
+  border: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+}
+.view-field .view-value > span { min-width: 0; }
+.view-field .view-value.view-value-multiline { white-space: pre-wrap; }
+.view-field .view-value.view-value-muted { font-size: 0.82rem; color: var(--text3); }
+.view-field .view-value .view-value-actions { display: inline-flex; gap: 0.1rem; flex-shrink: 0; margin-left: auto; }
+/* The copy and reveal buttons are the same control, so they share one definition. */
+.view-field .view-value .copy-btn, .view-field .view-value .reveal-btn {
+  background: none; border: none; color: var(--text3); cursor: pointer; font-size: 0.85rem;
+  flex-shrink: 0; padding: 0.2rem;
+}
+.view-field .view-value .copy-btn:hover, .view-field .view-value .reveal-btn:hover { color: var(--accent); }
+.view-field .view-value .masked-sensitive {
+  filter: blur(6px); user-select: none; transition: filter 0.15s ease;
+}
+.view-field .view-value .masked-sensitive.revealed { filter: none; user-select: text; }
+
+.view-field .view-value a.view-link { color: var(--accent); text-decoration: underline; word-break: break-all; }
+.view-field .view-value a.view-link:hover { color: var(--text); }
+/* While masked (encrypted) the link is not clickable; reveal it first. */
+.masked-sensitive:not(.revealed) a.view-link { pointer-events: none; }
+
+.settings-section { margin-bottom: 1.5rem; }
+.settings-section h3 { font-size: 0.9rem; margin-bottom: 0.75rem; color: var(--text2); }
+.settings-row { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0; gap: 0.75rem; }
+.settings-row label { font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.4rem; }
+.help-icon {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 1.05rem; height: 1.05rem; border-radius: 50%;
+  border: 1px solid var(--border-strong); color: var(--text3);
+  font-size: 0.68rem; font-weight: 600; line-height: 1; cursor: help;
+  transition: color var(--transition), border-color var(--transition);
+}
+.help-icon:hover, .help-icon:focus { color: var(--accent); border-color: var(--accent); outline: none; }
+.help-tip {
+  position: fixed; z-index: 2000; max-width: 260px;
+  background: var(--surface3); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); padding: 0.5rem 0.7rem;
+  font-size: 0.75rem; line-height: 1.5; text-align: left;
+  box-shadow: var(--shadow);
+  opacity: 0; visibility: hidden; transition: opacity 0.12s ease;
+  pointer-events: none;
+}
+.help-tip.active { opacity: 1; visibility: visible; }
+/* The box (border, radius, color, outline, cursor, focus) comes from the shared .select base. */
+.settings-row select, .settings-row input {
+  background-color: var(--bg); padding: 0.4rem 0.6rem; font-size: 0.82rem;
+}
+.settings-row select { padding-right: 1.9rem; }
+.settings-warning {
+  font-size: 0.78rem; color: var(--warning); line-height: 1.5;
+  background: rgba(241, 194, 27, 0.08); border: 1px solid rgba(241, 194, 27, 0.35);
+  border-radius: var(--radius); padding: 0.5rem 0.7rem; margin: 0.25rem 0 0.5rem;
+}
+
+@media (min-width: 768px) {
+  #view-modal { justify-content: flex-end; padding: 0; background: rgba(0,0,0,0.35); }
+  #view-modal .modal {
+    max-width: 440px; width: 440px; height: 100vh; max-height: 100vh;
+    border-radius: 0; border-top: none; border-right: none; border-bottom: none;
+    animation: slideInRight 0.2s ease; display: flex; flex-direction: column;
+  }
+  #view-modal .modal-body { flex: 1; }
+}
+@keyframes slideInRight { from { transform: translateX(100%); } to { transform: none; } }
+
+@media (max-width: 600px) {
+  .modal { max-width: 100%; margin: 0.5rem; }
+  .login-box { padding: 1.5rem; }
+}
+
+.field-row {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0.85rem; margin-bottom: 0.85rem;
+}
+.field-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; }
+.field-head-spacer { flex: 1; }
+/* The box comes from the shared .input base. */
+.field-row .field-label-input {
+  width: 150px; flex-shrink: 0; font-size: 0.85rem; padding: 0.35rem 0.6rem;
+}
+.field-type-badge {
+  font-size: 0.8rem; color: var(--text); background: var(--surface3);
+  padding: 0.3rem 0.7rem; border-radius: var(--radius); white-space: nowrap; font-weight: 600;
+}
+.field-row .field-enc-toggle {
+  font-size: 0.82rem; color: var(--text2); display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; line-height: 1;
+}
+.field-row .field-enc-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+.field-del-btn { width: 34px; height: 34px; font-size: 1rem; color: var(--danger); }
+.field-del-btn:hover { background: rgba(250,77,86,0.12); color: var(--danger); border-color: transparent; }
+.field-eye-btn { width: 34px; height: 34px; font-size: 1rem; color: var(--text3); }
+.field-eye-btn:hover { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+/* The box comes from the shared .input base. */
+.field-value-input {
+  width: 100%; padding: 0.6rem 0.85rem; font-size: 0.9rem;
+}
+.date-field-wrap { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.date-field-wrap .field-value-input { flex: 1; min-width: 140px; }
+.date-field-wrap .password-field { flex: 1; min-width: 140px; }
+.date-field-wrap .field-time-input { flex: 0 1 auto; width: 96px; min-width: 0; }
+.field-row .field-time-check { font-size: 0.72rem; color: var(--text3); display: flex; align-items: center; gap: 0.3rem; flex-shrink: 0; }
+.field-row .field-time-check input { width: auto; }
+.add-field-btn {
+  width: 100%; padding: 0.7rem; background: transparent; border: 1px dashed var(--border-strong);
+  border-radius: var(--radius); color: var(--accent-soft-text); font-size: 0.9rem; font-weight: 600; cursor: pointer;
+  transition: all var(--transition);
+}
+.add-field-btn:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-soft-text); }
+.field-picker {
+  display: none; padding: 0.4rem; z-index: 2000;
+  background: var(--surface2); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  max-height: 300px; overflow-y: auto; box-shadow: var(--shadow);
+}
+.field-picker button { width: 100%; justify-content: flex-start; margin-bottom: 0.25rem; }
+.field-picker button:last-child { margin-bottom: 0; }
+.dynamic-fields-wrap { position: relative; }
+.field-drag-handle { display: inline-flex; align-items: center; cursor: grab; color: var(--text3); padding: 0 0.1rem; }
+.field-drag-handle:hover { color: var(--text2); }
+.field-drag-handle:active { cursor: grabbing; }
+.field-row { transition: box-shadow var(--transition), opacity var(--transition); }
+.field-row.dragging { opacity: 0.35; }
+.field-row.drag-over { box-shadow: inset 0 3px 0 0 var(--accent); }
+.tbl { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.tbl-head, .tbl-row { display: grid; }
+.tbl-head { background: var(--surface3); }
+.tbl-row { border-top: 1px solid var(--border); }
+.tbl-hcell { display: flex; align-items: center; border-right: 1px solid var(--border); }
+.tbl-row .tbl-cell-input { border-right: 1px solid var(--border); }
+/* The box comes from the shared .input base; input--borderless removes the border and background. */
+.tbl .tbl-col-input, .tbl .tbl-cell-input {
+  width: 100%; min-width: 0; border-radius: 0; padding: 0.5rem 0.6rem; font-size: 0.82rem;
+}
+.tbl .tbl-col-input { font-weight: 600; }
+.tbl .tbl-col-input:focus, .tbl .tbl-cell-input:focus { background: var(--bg); box-shadow: inset 0 0 0 1px var(--accent); }
+.tbl-x {
+  border: none; background: transparent; color: var(--text3); cursor: pointer;
+  font-size: 0.7rem; width: 34px; align-self: stretch; opacity: 0.4;
+}
+.tbl-x:hover { color: var(--danger); opacity: 1; }
+.tbl-row:hover .tbl-x { opacity: 0.75; }
+.tbl-addcol { border: none; background: transparent; color: var(--text3); cursor: pointer; font-size: 0.85rem; width: 34px; }
+.tbl-addcol:hover { color: var(--text); }
+.tbl-addrow {
+  width: 100%; border: none; border-top: 1px solid var(--border); background: var(--surface2);
+  color: var(--accent-soft-text); font-size: 0.82rem; font-weight: 600; padding: 0.5rem; cursor: pointer;
+}
+.tbl-addrow:hover { background: var(--surface3); }
+.bip39-controls { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; }
+.bip39-controls-label { font-size: 0.82rem; color: var(--text2); }
+.bip39-controls .bip39-eye { background: none; border: none; color: var(--text3); cursor: pointer; font-size: 1rem; padding: 0.2rem; flex-shrink: 0; }
+.bip39-controls .bip39-eye:hover { color: var(--accent); }
+.bip39-status { margin-left: auto; font-size: 0.8rem; color: var(--text3); font-variant-numeric: tabular-nums; }
+.bip39-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem 0.6rem; }
+.bip39-cell { display: flex; align-items: center; gap: 0.4rem; }
+.bip39-num { width: 1.5rem; text-align: right; color: var(--text3); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+/* The box comes from the shared .input base. */
+.bip39-word-input {
+  flex: 1; min-width: 0; padding: 0.45rem 0.6rem; font-size: 0.85rem;
+}
+.view-table { border-collapse: collapse; width: 100%; }
+.view-table th, .view-table td { border: 1px solid var(--border); padding: 0.35rem 0.5rem; font-size: 0.82rem; text-align: left; }
+.view-table th { background: var(--surface3); }
+
+h1 { font-weight: 600; }
+/* The box (border, radius, color, outline, cursor, focus) comes from the shared .select base. */
+.select {
+  background-color: var(--surface2); padding: 0.5rem 0.7rem; padding-right: 2rem; font-size: 0.82rem;
+}
+
+/* App shell width: fits the viewport down to narrow widths (wide rows scroll inside
+   .main-content, no page-level h-scroll); above 1600px the content stops stretching,
+   capped at 1600px and centered. */
+#app-screen { padding: 0; min-height: 100vh; max-width: 1600px; margin-inline: auto; display: flex; flex-direction: column; }
+.app-header {
+  display: flex; align-items: center; gap: 1rem; flex-wrap: nowrap; margin: 0;
+  padding: 0.6rem 1rem; border-bottom: 1px solid var(--border);
+}
+.status-bar { display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; gap: 0.1rem; padding: 0.3rem 1rem; }
+.dirty-pill { font-size: 0.72rem; color: var(--warning); white-space: nowrap; }
+#file-indicator {
+  font-size: 0.72rem; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; max-width: 240px;
+}
+.header-search { flex: 1 1 auto; display: flex; justify-content: center; position: relative; }
+.app-header .search-box {
+  width: 100%; max-width: 520px; height: 40px; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 0 0.75rem;
+}
+.app-header .search-box:focus-within { border-color: var(--border-strong); }
+.app-header .search-box input { width: 100%; font-size: 0.9rem; }
+.header-actions { display: flex; flex: 0 0 auto; gap: 0.6rem; align-items: center; flex-wrap: nowrap; }
+.btn-icon-sq { width: 40px; height: 40px; padding: 0; }
+.advanced-search-panel {
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  width: min(520px, 90vw); background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: 1rem; z-index: 50; box-shadow: var(--shadow); text-align: left;
+}
+.adv-search-row { margin-bottom: 0.75rem; }
+.adv-search-row > label { display: block; font-size: 0.75rem; color: var(--text2); margin-bottom: 0.4rem; }
+.adv-checks label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; padding: 0.15rem 0; }
+.adv-date-row { display: flex; gap: 0.5rem; align-items: center; }
+/* The box comes from the shared .input / .select bases. */
+.adv-date-row input, .adv-date-row select {
+  flex: 1; background-color: var(--bg); padding: 0.45rem 0.5rem; font-size: 0.82rem;
+}
+.adv-date-row select { padding-right: 1.9rem; }
+
+.app-body { display: flex; flex: 1; min-height: 0; position: relative; }
+/* Minimum supported width is 1280px with the sidebar open: sidebar 236 + border 1 +
+   main padding 22.5 + the 1000px content floor = 1259.5px, which fits 1280 even with a
+   ~17px Windows scrollbar. Below 1280 the sidebar auto-collapses (folders.js). */
+.sidebar {
+  width: 236px; flex: 0 0 236px; border-right: 1px solid var(--border);
+  padding: 1rem; overflow-y: auto; overflow-x: hidden; background: var(--bg);
+}
+.sidebar.collapsed { width: 0; flex-basis: 0; padding: 0; border-right: none; overflow: visible; }
+.sidebar.collapsed > *:not(.sidebar-toggle) { display: none; }
+.sidebar-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; gap: 0.5rem; }
+.sidebar-header h3 { font-size: 1.15rem; font-weight: 600; }
+/* The box comes from the shared .input base; input--surface sets the --surface2 background. */
+.folder-search {
+  width: 100%; margin-bottom: 0.75rem; padding: 0.55rem 0.7rem; font-size: 0.85rem;
+}
+.folder-list { display: flex; flex-direction: column; gap: 0.2rem; }
+.folder-sidebar-item {
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.6rem; border-radius: var(--radius);
+  cursor: pointer; color: var(--text2); font-size: 0.9rem;
+}
+.folder-sidebar-item:hover { background: var(--surface2); color: var(--text); }
+.folder-sidebar-item.active { background: var(--surface3); color: var(--text); }
+.folder-sidebar-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The batch "Move to folder" select would otherwise grow to the longest folder name and push
+   the whole batch bar sideways. Long names are ellipsized; the open list shows them in full. */
+#batch-move-select { width: 200px; max-width: 200px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.folder-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-sidebar-count { color: var(--text3); font-size: 0.82rem; }
+.folder-sidebar-actions { display: none; gap: 0.15rem; }
+.folder-sidebar-item:hover .folder-sidebar-actions { display: flex; }
+.folder-entry-item .btn-icon { width: 24px; height: 24px; font-size: 0.7rem; }
+.folder-sidebar-actions .btn-icon { width: 22px; height: 22px; font-size: 0.65rem; }
+.folder-sidebar-actions .btn-icon.danger { color: var(--danger); }
+.empty-note { font-size: 0.82rem; color: var(--text3); }
+.folder-empty-note { font-size: 0.75rem; color: var(--text3); padding: 0.5rem 0.75rem; }
+.sidebar-toggle {
+  position: absolute; top: 50%; left: 224px; transform: translateY(-50%); /* centered on the 236px sidebar border */
+  width: 24px; height: 44px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface3); color: var(--text2); display: flex; align-items: center; justify-content: center;
+  z-index: 6; transition: left var(--transition);
+}
+.sidebar-toggle:hover { color: var(--text); }
+.sidebar.collapsed ~ .sidebar-toggle { left: 0; }
+
+/* Main: horizontal scroll container for the list when rows are wider than the space
+   (narrow viewport + open sidebar); no effect when everything fits. */
+.main-content { flex: 1; min-width: 0; padding: 1.25rem 0.75rem; display: flex; flex-direction: column; overflow-x: auto; }
+.main-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.main-head-left { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
+#page-title { font-size: 1.55rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-title-folder {
+  background: none; border: none; padding: 0;
+  font: inherit; color: var(--text); letter-spacing: inherit;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+  cursor: pointer; transition: color var(--transition);
+}
+.page-title-folder:hover, .page-title-folder:focus-visible { color: var(--accent-soft-text); }
+#entries-count { color: var(--text3); font-size: 0.85rem; }
+.main-head-right { display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; }
+
+.tags-filter-bar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: nowrap; margin-bottom: 1rem; flex-shrink: 0; }
+/* Many tags stay on a single row and scroll horizontally instead of wrapping. */
+.tags-filter-chips { display: flex; gap: 0.5rem; flex-wrap: nowrap; overflow-x: auto; min-width: 0; scrollbar-width: thin; scrollbar-color: var(--surface3) transparent; }
+.tag-search-input { width: 140px; flex-shrink: 0; background-color: var(--surface2); padding: 0.35rem 0.6rem; font-size: 0.8rem; }
+.tag-search-empty { font-size: 0.78rem; color: var(--text3); white-space: nowrap; }
+.view-settings-bar {
+  display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem;
+  flex-wrap: nowrap; flex-shrink: 0; overflow-x: auto;
+  scrollbar-width: thin; scrollbar-color: var(--surface3) transparent;
+}
+.view-settings-chips { display: flex; gap: 0.5rem; flex-wrap: nowrap; }
+.bar-sep { width: 1px; height: 18px; background: var(--border); flex-shrink: 0; }
+/* Chip base, shared by the tag filter, the view-settings toggle and the iOS folder bar.
+   Context classes only override padding, font-size and background. */
+.tag-chip, .view-setting-chip, .folder-chip {
+  padding: 0.3rem 0.75rem; border-radius: var(--radius-pill); font-size: 0.8rem; cursor: pointer;
+  background: transparent; border: 1px solid var(--border); color: var(--text2);
+  white-space: nowrap; flex-shrink: 0;
+}
+.tag-chip:hover, .view-setting-chip:hover, .folder-chip:hover { border-color: var(--border-strong); color: var(--text); }
+.tag-chip.active, .view-setting-chip.active, .folder-chip.active { background: var(--accent-soft); border-color: transparent; color: var(--accent-soft-text); }
+.view-setting-chip { padding: 0.25rem 0.65rem; font-size: 0.75rem; background: var(--surface2); }
+.folder-chip { padding: 0.35rem 0.8rem; background: var(--surface2); }
+
+.batch-bar {
+  display: flex; align-items: center; gap: 1rem; padding: 0.6rem 0.9rem; margin-bottom: 1rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.batch-bar.has-selection { border-color: var(--accent); }
+.select-all-label { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--text); cursor: pointer; }
+.select-all-label input, .row-select { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+/* Enlarge the row checkbox's clickable area without changing its visual size. */
+.row-select { position: relative; }
+.row-select::before { content: ""; position: absolute; inset: -12px; }
+#batch-count { color: var(--text2); font-size: 0.82rem; }
+.batch-actions { margin-left: auto; display: flex; align-items: center; gap: 0.6rem; }
+
+.entries-list { display: flex; flex-direction: column; gap: 0.5rem; }
+
+.pagination-footer { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: auto; padding-top: 1.25rem; padding-bottom: 0.5rem; flex-wrap: wrap; }
+.pagination-controls { display: flex; align-items: center; gap: 0.5rem; }
+#page-numbers { font-size: 0.85rem; color: var(--text2); }
+
+.app-footer { text-align: center; font-size: 0.7rem; color: var(--text3); padding: 0.25rem 0 0.5rem; }
+.app-footer a { color: var(--text3); text-decoration: underline; }
+.app-footer a:hover { color: var(--text2); }
+.login-box .app-footer { margin-top: 1rem; padding-bottom: 0; }
+
+.hosted-help {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 1.2rem; height: 1.2rem; margin-right: 0.5rem; margin-bottom: 0.2rem; padding: 0; border-radius: 50%;
+  border: 1px solid var(--border-strong); background: none; color: var(--text3);
+  font-size: 0.75rem; font-weight: 600; line-height: 1; cursor: pointer;
+}
+.hosted-help:hover, .hosted-help:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
+/* Popover sits in the top layer; JS places it under the ? button (help-tooltip.js). */
+.hosted-tip {
+  position: fixed; inset: auto; margin: 0; width: min(300px, calc(100vw - 16px));
+  background: var(--surface3); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); padding: 0.75rem; box-shadow: var(--shadow);
+  font-size: 0.78rem; line-height: 1.5; text-align: left;
+}
+.hosted-tip p { margin-bottom: 0.5rem; color: var(--text2); }
+.hosted-tip p b { color: var(--text); }
+.hosted-tip .btn { display: inline-block; margin-top: 0.25rem; text-decoration: none; }
+#pagination-info { color: var(--text3); font-size: 0.8rem; }
+/* The box comes from the shared .select base. */
+#page-size-select {
+  background-color: var(--surface2); padding: 0.4rem 0.5rem; padding-right: 1.9rem; font-size: 0.8rem;
+}
+
+.login-box .label-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.35rem; }
+.login-box .label-row label { margin-bottom: 0; }
+.char-counter { font-size: 0.75rem; color: var(--text3); font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.05em; }
+.counter-row { display: flex; justify-content: flex-end; margin-bottom: 0.25rem; }
+/* The box comes from the shared .input base. */
+.secret-key-input {
+  width: 100%; padding: 0.7rem 1rem; font-size: 0.95rem;
+  font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.08em;
+  text-transform: uppercase; text-align: center;
+}
+/* The box comes from the shared .input base. */
+.mp-input {
+  width: 100%; padding: 0.6rem 0.85rem; font-size: 0.95rem;
+}
+.modal-msg { font-size: 0.88rem; color: var(--text2); }
+.bar-label { font-size: 0.75rem; color: var(--text3); }
+.btn-group { display: flex; gap: 0.5rem; }
+.modal-footer-split { justify-content: space-between; }
+.assign-results { max-height: 220px; overflow-y: auto; margin-top: 0.5rem; }
+.entries-scroll { max-height: 200px; overflow-y: auto; }
+
+.hidden { display: none; }
+.btn-block { width: 100%; }
+.mr-auto { margin-right: auto; }
+.flex-1 { flex: 1; }
+.mb-035 { margin-bottom: 0.35rem; }
+.mb-05 { margin-bottom: 0.5rem; }
+.mb-1 { margin-bottom: 1rem; }
+.lh-16 { line-height: 1.6; }
+
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 3px; }
+
+</style>
+<style>
+body { display: flex; flex-direction: column; align-items: center; }
+.screen { display: none; width: 100%; }
+.screen.active { display: block; }
+
+#file-screen.active, #unlock-screen.active {
+  display: flex; justify-content: center; align-items: flex-start;
+  min-height: 100vh; padding: 1.5rem 1rem;
+}
+.file-info {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 0.6rem 1rem; margin-bottom: 1rem;
+  font-size: 0.82rem; color: var(--text2); text-align: center;
+}
+.drop-zone {
+  border: 2px dashed var(--border); border-radius: var(--radius-lg);
+  padding: 2.5rem 1.5rem; text-align: center; color: var(--text2);
+  transition: all var(--transition); margin-bottom: 1rem; cursor: pointer;
+}
+.drop-zone.dragover { border-color: var(--accent); background: var(--accent-soft); }
+.drop-zone .icon { font-size: 2.5rem; margin-bottom: 0.75rem; }
+.drop-zone p { font-size: 0.88rem; line-height: 1.5; }
+.drop-zone input { display: none; }
+#unlock-screen .btn-block { margin-top: 0.75rem; }
+#unlock-screen .btn-block:first-of-type { margin-top: 1.5rem; }
+
+#vault-screen { max-width: 900px; margin: 0 auto; min-height: 100vh; }
+.ios-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0.7rem 1rem; border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; background: var(--bg); z-index: 10;
+}
+.ios-header .brand { font-size: 1.05rem; font-weight: 700; }
+.ios-main { padding: 1rem; }
+
+.ios-main .header-search { margin-bottom: 1rem; }
+.ios-main .search-box { width: 100%; max-width: none; height: 42px; }
+.ios-main .search-box input { width: 100%; }
+
+.ios-main .main-head { margin-bottom: 0.75rem; }
+.ios-main #page-title { font-size: 1.3rem; }
+.ios-main .main-head-right { flex-shrink: 0; }
+
+.folder-bar { margin-bottom: 0.75rem; }
+.folder-chips {
+  display: flex; gap: 0.5rem; overflow-x: auto; padding-bottom: 0.25rem;
+  scrollbar-width: thin; scrollbar-color: var(--surface3) transparent;
+}
+/* The .folder-chip base and hover/active come from the shared chip rule in the vault sheet. */
+.folder-chip-icon { margin-right: 0.3rem; }
+.folder-chip-count { color: var(--text3); font-size: 0.72rem; }
+.folder-chip.active .folder-chip-count { color: var(--accent-soft-text); }
+
+.entry-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0.85rem 1rem; cursor: pointer; transition: all var(--transition);
+}
+.entry-card:hover { background: var(--surface2); border-color: var(--border-strong); }
+.entry-card .ec-top { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.entry-card .name-cell { display: flex; align-items: center; gap: 0.6rem; min-width: 0; flex: 1; }
+.entry-card .name-cell .icon {
+  width: 40px; height: 40px; border-radius: var(--radius); flex-shrink: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; font-weight: 700;
+  background: var(--accent-soft); color: var(--accent-soft-text);
+}
+.entry-card .name-date { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.entry-card .name-date .name { font-weight: 600; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-card .name-date .meta { font-size: 0.78rem; color: var(--text3); }
+.entry-card .ec-preview { margin-top: 0.6rem; display: flex; flex-direction: column; gap: 0.3rem; }
+.entry-card .ec-preview-item { display: flex; gap: 0.5rem; font-size: 0.85rem; min-width: 0; }
+.entry-card .ec-preview-label { color: var(--text3); flex-shrink: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-card .ec-preview-value { color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entry-card .ec-tags { display: flex; gap: 0.35rem; flex-wrap: wrap; margin-top: 0.6rem; }
+/* The .entry-card .tag and .tag-more tooltip come from the shared rule in the vault sheet. */
+
+/* View modal: full-screen sheet on mobile */
+#view-modal { padding: 0; }
+#view-modal .modal { max-width: 100%; width: 100%; height: 100vh; max-height: 100vh; border-radius: 0; }
+
+/* Toast: centered at the bottom */
+.toast-container { left: 50%; right: auto; transform: translateX(-50%); bottom: 1rem; }
+
+</style>
+</head>
+<body>
+
+<!-- ===== FILE PICKER SCREEN ===== -->
+<div class="screen active" id="file-screen">
+  <div class="login-box">
+    <div class="logo">🔐</div>
+    <h1>Offline Data Vault</h1>
+    <p class="subtitle viewer-tag">Viewer (read-only)</p>
+    <div class="drop-zone" id="drop-zone">
+      <div class="icon">📁</div>
+      <p>Drop a <b>.svault</b> file here<br>or tap to choose</p>
+      <input type="file" id="file-input" accept=".svault,application/octet-stream,application/json">
+    </div>
+    <div class="secret-error" id="file-error"></div>
+  </div>
+</div>
+
+<!-- ===== UNLOCK SCREEN ===== -->
+<div class="screen" id="unlock-screen">
+  <div class="login-box">
+    <div class="logo">🔐</div>
+    <h1>Offline Data Vault</h1>
+    <p class="subtitle viewer-tag">Viewer (read-only)</p>
+    <p class="subtitle">Enter your credentials to decrypt</p>
+    <div class="file-info" id="file-info"></div>
+    <div class="input-group">
+      <label>Master password</label>
+      <div class="password-field">
+        <input type="password" id="master-password" class="input" autocomplete="off">
+        <button data-action="pw-toggle" data-target="master-password" class="toggle-vis" type="button" tabindex="-1" title="Show / hide">👁</button>
+      </div>
+    </div>
+    <div class="input-group" id="secret-key-group" style="display:none">
+      <label>Secret key</label>
+      <div class="password-field">
+        <input data-input="secret-key" type="password" id="secret-key" class="input secret-key-input" placeholder="XXXX XXXX XXXX XXXX XXXX" autocomplete="off" spellcheck="false">
+        <button data-action="pw-toggle" data-target="secret-key" class="toggle-vis" type="button" tabindex="-1" title="Show / hide">👁</button>
+      </div>
+    </div>
+    <button id="unlock-btn" class="btn btn-primary btn-block" data-action="unlock">Unlock</button>
+    <div class="secret-error" id="login-error"></div>
+    <button class="btn btn-secondary btn-block" data-action="reset">📂 Different file</button>
+  </div>
+</div>
+
+<!-- ===== VAULT SCREEN ===== -->
+<div class="screen" id="vault-screen">
+  <div class="ios-header">
+    <div class="brand">🔐 Offline Data Vault</div>
+    <button class="btn btn-secondary btn-sm" data-action="reset" title="Close this file and return to the file picker">⏏ Exit</button>
+  </div>
+
+  <div class="ios-main">
+    <div class="header-search">
+      <div class="search-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        <input data-input="search" id="search-input" class="input input--borderless" type="text" placeholder="Search">
+        <button data-action="adv-toggle" id="search-adv-toggle" class="btn-icon search-adv-toggle" type="button" title="Advanced search">☰</button>
+      </div>
+      <div id="advanced-search-panel" class="advanced-search-panel hidden">
+        <div class="adv-search-row">
+          <label>In fields:</label>
+          <div id="adv-fields-checks" class="adv-checks"></div>
+        </div>
+        <div class="adv-search-row">
+          <label>Date range:</label>
+          <div class="adv-date-row">
+            <select id="adv-date-mode" class="select"><option value="modified">Modified</option><option value="created">Created</option></select>
+            <input id="adv-date-from" class="input" type="date" placeholder="From">
+            <input id="adv-date-to" class="input" type="date" placeholder="To">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="main-head">
+      <div class="main-head-left">
+        <h1 id="page-title">All entries</h1>
+        <span id="entries-count" class="count"></span>
+      </div>
+      <div class="main-head-right">
+        <select data-change="sort" id="sort-select" class="select" title="Sort">
+          <option value="updatedAt:desc">Recently updated</option>
+          <option value="updatedAt:asc">Least recently updated</option>
+          <option value="createdAt:desc">Newest</option>
+          <option value="createdAt:asc">Oldest</option>
+          <option value="name:asc">Name A–Z</option>
+          <option value="name:desc">Name Z–A</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="folder-bar" class="folder-bar">
+      <div id="folder-chips" class="folder-chips"></div>
+    </div>
+
+    <div id="tags-filter-bar" class="tags-filter-bar">
+      <div id="tags-filter-chips" class="tags-filter-chips"></div>
+      <button data-action="clear-tags" id="clear-tags-btn" class="btn btn-ghost btn-sm clear-tags-btn hidden" type="button">Clear</button>
+    </div>
+
+    <div class="view-settings-bar">
+      <label class="bar-label">Preview:</label>
+      <div id="view-settings-chips" class="view-settings-chips"></div>
+      <span class="bar-sep"></span>
+      <button data-action="date-mode" data-mode="created" id="date-mode-created" class="view-setting-chip" type="button">Created</button>
+      <button data-action="date-mode" data-mode="modified" id="date-mode-modified" class="view-setting-chip" type="button">Modified</button>
+    </div>
+
+    <div id="entries-list" class="entries-list"></div>
+
+    <div id="pagination-footer" class="pagination-footer">
+      <span id="pagination-info" class="count"></span>
+      <div class="pagination-controls">
+        <button data-action="page-prev" id="page-prev-btn" class="btn btn-secondary btn-sm" type="button">◀</button>
+        <span id="page-numbers"></span>
+        <button data-action="page-next" id="page-next-btn" class="btn btn-secondary btn-sm" type="button">▶</button>
+      </div>
+      <div class="page-size-selector">
+        <select data-change="page-size" id="page-size-select" class="select">
+          <option value="5">5</option>
+          <option value="10" selected>10</option>
+          <option value="50">50</option>
+          <option value="-1">All</option>
+        </select>
+      </div>
+    </div>
+    <footer class="app-footer">Offline Data Vault v1.0.0 · <a href="https://github.com/geratheking/pass-vault" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
+  </div>
+</div>
+
+<!-- ===== VIEW ENTRY MODAL ===== -->
+<div class="modal-overlay" id="view-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="view-title"></h2>
+      <button class="btn-icon" data-action="view-close">✕</button>
+    </div>
+    <div class="modal-body" id="view-body"></div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" data-action="view-close">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toast-container"></div>
+
+
+<script>
+(()=>{function ie(e){return(e||"").toUpperCase().replace(/[\s-]/g,"")}function se(e){return(e||"").toUpperCase().replace(/[\s-]/g,"").slice(0,20).match(/.{1,4}/g)?.join(" ")||""}function D(e){return e&&(e.v||1)>=2}function V(){return{searchQuery:"",activeTagFilters:[],activeFolderFilter:null,advancedSearch:{inFields:[],dateFrom:"",dateTo:"",dateMode:"modified"},pagination:{page:1,pageSize:10},viewSettings:{previewFields:[],dateMode:"created"},sort:{field:"updatedAt",dir:"desc"},visibleIds:[]}}var a={entries:[],blob:null,fileName:"",folders:[],sidebarOpen:!0,...V()};function h(e){document.querySelectorAll(".screen").forEach(n=>n.classList.remove("active"));let t=document.getElementById(e);t&&t.classList.add("active")}function ce(){let e=document.getElementById("drop-zone"),t=document.getElementById("file-input");!e||!t||(e.addEventListener("click",()=>t.click()),e.addEventListener("dragover",n=>{n.preventDefault(),e.classList.add("dragover")}),e.addEventListener("dragleave",()=>e.classList.remove("dragover")),e.addEventListener("drop",n=>{n.preventDefault(),e.classList.remove("dragover");let r=n.dataTransfer.files[0];r&&le(r)}),t.addEventListener("change",n=>{let r=n.target.files[0];r&&le(r)}))}async function le(e){let t=document.getElementById("file-error");t.textContent="",a.fileName=e.name;try{let n=JSON.parse(await e.text()),r=n.vault||n;if(!r||!r.salt||!r.iv||!r.data){t.textContent="Invalid file format. This is not a vault export file.";return}a.blob=r,document.getElementById("secret-key-group").style.display=D(r)?"block":"none",h("unlock-screen"),document.getElementById("file-info").textContent=`File: ${a.fileName}`}catch{t.textContent="Could not read the file. Make sure it is a .svault file."}}var Y={timeout:3600,iterations:3e5,autoSave:0};function dt(e){let t="";for(let n=0;n<e.length;n++)t+=String.fromCharCode(e[n]);return btoa(t)}function ut(e){let t=atob(e),n=new Uint8Array(t.length);for(let r=0;r<t.length;r++)n[r]=t.charCodeAt(r);return n}var W={b64FromBytes:dt,bytesFromB64:ut,async importKeyMaterial(e,t){let n=new TextEncoder,r=ie(t),o=r?e+"\0"+r:e;return crypto.subtle.importKey("raw",n.encode(o),"PBKDF2",!1,["deriveKey"])},async deriveAesKey(e,t,n){return crypto.subtle.deriveKey({name:"PBKDF2",salt:t,iterations:n,hash:"SHA-256"},e,{name:"AES-GCM",length:256},!1,["encrypt","decrypt"])},async encryptPayload(e,t,n,r=!0){let o=crypto.getRandomValues(new Uint8Array(16)),i=crypto.getRandomValues(new Uint8Array(12)),s=await this.deriveAesKey(t,o,n),l=new TextEncoder,m=await crypto.subtle.encrypt({name:"AES-GCM",iv:i},s,l.encode(JSON.stringify(e)));return{v:r?2:1,salt:this.b64FromBytes(o),iv:this.b64FromBytes(i),iterations:n,data:this.b64FromBytes(new Uint8Array(m))}},async decryptPayload(e,t){return(await this.openPayload(e,t)).payload},async openPayload(e,t){let n=this.bytesFromB64(e.salt),r=e.iterations||Y.iterations,o=await this.deriveAesKey(t,n,r);return{payload:await this.decryptWithKey(e,o),sessionKey:{aesKey:o,salt:n,iterations:r}}},async decryptWithKey(e,t){let n=this.bytesFromB64(e.iv),r=this.bytesFromB64(e.data),o=await crypto.subtle.decrypt({name:"AES-GCM",iv:n},t,r);return JSON.parse(new TextDecoder().decode(o))},async newSessionKey(e,t){let n=crypto.getRandomValues(new Uint8Array(16));return{aesKey:await this.deriveAesKey(e,n,t),salt:n,iterations:t}},async encryptWithSessionKey(e,t,n=!0){let r=crypto.getRandomValues(new Uint8Array(12)),o=await crypto.subtle.encrypt({name:"AES-GCM",iv:r},t.aesKey,new TextEncoder().encode(JSON.stringify(e)));return{v:n?2:1,salt:this.b64FromBytes(t.salt),iv:this.b64FromBytes(r),iterations:t.iterations,data:this.b64FromBytes(new Uint8Array(o))}}};async function de(e,{password:t,secret:n}){if(!e)throw new Error("no-vault");let r=D(e),o=await W.importKeyMaterial(t,r?n:null),{payload:i,sessionKey:s}=await W.openPayload(e,o);return{keyMaterial:o,payload:i,usesSecret:r,sessionKey:s}}function c(e){let t=document.createElement("div");return t.textContent=e,t.innerHTML}function u(e){return c(e).replace(/"/g,"&quot;")}function w(e,t="info",n={}){let r=document.getElementById("toast-container");if(!r)return;let o=document.createElement("div");o.className=`toast ${t}`;let i={success:"\u2705",error:"\u274C",info:"\u2139\uFE0F"};if(o.innerHTML=`<span>${i[t]||""}</span> <span class="toast-msg">${c(e)}</span>`,n.link){let s=document.createElement("a");s.className="toast-link",s.href=n.link.href,n.link.download&&(s.download=n.link.download),s.textContent=n.link.label,o.appendChild(s)}r.appendChild(o),setTimeout(()=>{o.style.opacity="0",o.style.transition="opacity 0.3s",setTimeout(()=>o.remove(),300)},n.duration||3e3)}async function ue(e){try{await navigator.clipboard.writeText(e),w("Copied","success")}catch{let t=document.createElement("textarea");t.value=e,document.body.appendChild(t),t.select();let n=!1;try{n=document.execCommand("copy")===!0}catch{n=!1}document.body.removeChild(t),w(n?"Copied":"Copy failed - select and copy manually",n?"success":"error")}}var Wt=60*1e3,qt=10*1e3;var P=e=>String(e).padStart(2,"0");function H(e){return`${P(e.getDate())}/${P(e.getMonth()+1)}/${e.getFullYear()}`}function N(e){return`${H(e)} ${P(e.getHours())}:${P(e.getMinutes())}`}function E(e){let t=L(e);return t?/^\d{4}-\d{2}-\d{2}$/.test(String(e).trim())?H(t):N(t):String(e||"")}function L(e){if(!e)return null;let t=/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{1,2}):(\d{2}))?/.exec(String(e).trim());if(t){let[,r,o,i,s,l]=t;return new Date(+r,+o-1,+i,+(s||0),+(l||0))}let n=new Date(e);return isNaN(n.getTime())?null:n}function _(e,t,n=t+"s"){return`${e} ${e===1?t:n}`}var q={text:{label:"Text",icon:"Aa",sensitive:!1},multiline:{label:"Multi-line text",icon:"\u{1F4DD}",sensitive:!1},password:{label:"Password",icon:"\u{1F512}",sensitive:!0},numeric:{label:"Number",icon:"#",sensitive:!1},date:{label:"Date",icon:"\u{1F4C5}",sensitive:!1},url:{label:"URL",icon:"\u{1F517}",sensitive:!1},email:{label:"Email",icon:"\u2709",sensitive:!1},table:{label:"Table",icon:"\u{1F522}",sensitive:!1},bip39:{label:"BIP-39 phrase",icon:"\u{1F511}",sensitive:!0}},Zt=Object.keys(q),me=["text","numeric","url","email","date"];function S(e){return(e||"").trim().toLowerCase()}function pe(e){return e.fields?e.fields.filter(t=>!t.encrypted).map(t=>t.type==="table"&&Array.isArray(t.rows)?`${t.label} ${(t.columns||[]).join(" ")} ${t.rows.map(n=>n.join(" ")).join(" ")}`:t.type==="date"&&t.value?`${t.label} ${t.value} ${E(t.value)}`:`${t.label} ${t.value}`).join(" "):""}function Q(e){return q[e]?q[e].label:e}var mt={text:512,numeric:512,password:512,url:2048,email:254,multiline:65536},en=mt.text;function fe(e){let t=new Set;return e.forEach(n=>{(n.tags||[]).forEach(r=>t.add(String(r).toLowerCase()))}),Array.from(t).sort()}function ge(e){let t=new Map;return e.forEach(n=>{(n.fields||[]).forEach(r=>{if(r.encrypted)return;let o=S(r.label);!o||t.has(o)||t.set(o,{key:o,label:(r.label||"").trim()})})}),Array.from(t.values()).sort((n,r)=>n.label.localeCompare(r.label))}function ve(e){let t=new Map;for(let n of e){let r=new Set;for(let o of n.fields||[]){if(o.encrypted||!me.includes(o.type))continue;let i=S(o.label);if(!i||r.has(i))continue;r.add(i);let s=t.get(i);s?s.count+=1:t.set(i,{key:i,label:(o.label||"").trim(),count:1})}}return Array.from(t.values()).sort((n,r)=>n.label.localeCompare(r.label))}function J(e,t){return t<=10?e:e.filter(n=>n.count>3)}function ye(e,t,n){let r=new Set(J(e,t).map(o=>o.key));return(n||[]).filter(o=>r.has(o))}function pt(e,t){if(!t||!t.length)return e;let n=t.map(r=>String(r).toLowerCase());return e.filter(r=>{let o=(r.tags||[]).map(i=>String(i).toLowerCase());return n.some(i=>o.includes(i))})}function ft(e,t,n){if(!t)return e;let r=(n||[]).find(o=>o.id===t);return r?e.filter(o=>r.entryIds.includes(o.id)):e}function gt(e,t,n){if(!t)return e;let r=t.toLowerCase().trim(),o=n||{};return e.filter(i=>{let s=(i.name||"").toLowerCase(),l=pe(i).toLowerCase(),m=(i.tags||[]).map(v=>v.toLowerCase()),f=s.includes(r),g=m.some(v=>v.includes(r)),d=l.includes(r);if(o.inFields&&o.inFields.length){let k=(i.fields||[]).filter(y=>!y.encrypted&&o.inFields.includes(S(y.label))).map(y=>`${y.label} ${y.value}`.toLowerCase()).join(" ").includes(r);return f||g||k}return f||g||d})}function vt(e,t){let n=t||{};if(!n.dateFrom&&!n.dateTo)return e;let r=n.dateFrom?new Date(n.dateFrom+"T00:00:00"):null,o=n.dateTo?new Date(n.dateTo+"T23:59:59.999"):null,i=n.dateMode;return e.filter(s=>{let l=i==="created"?s.createdAt:s.updatedAt;if(!l)return!1;let m=new Date(l);return!(r&&m<r||o&&m>o)})}function he(e,t,n){let r=[...e];return r=pt(r,t.activeTagFilters),r=ft(r,t.activeFolderFilter,t.folders),r=gt(r,n,t.advancedSearch),r=vt(r,t.advancedSearch),r}function we(e,t){let{page:n,pageSize:r}=t;if(r===-1)return e;let o=(n-1)*r;return e.slice(o,o+r)}function Ee(e,t){let{pageSize:n}=t;if(n===-1)return 1;let r=Array.isArray(e)?e.length:e;return Math.max(1,Math.ceil(r/n))}function Se(){return fe(a.entries)}function be(){return ge(a.entries)}function U(e){return ve(e)}function Te(e,t){return J(e,t)}function Ae(e,t,n){return ye(e,t,n)}function b(e,t){return he(e.entries,e,t)}function Fe(e){return we(e,a.pagination)}function $(e){return Ee(e,a.pagination)}function K(){let e=document.getElementById("tags-filter-chips");if(!e)return;let t=Se();e.innerHTML=t.map(r=>`<span class="tag-chip ${a.activeTagFilters.includes(r)?"active":""}" data-action="tag-filter" data-tag="${u(r)}">${c(r)}</span>`).join("");let n=document.getElementById("clear-tags-btn");n&&(n.style.display=a.activeTagFilters.length?"inline-flex":"none")}function xe(e){let t=a.activeTagFilters.indexOf(e);t>=0?a.activeTagFilters.splice(t,1):a.activeTagFilters.push(e),a.pagination.page=1,p()}function Le(){a.activeTagFilters=[],a.pagination.page=1,p()}var ht=5;function wt(){let e=T();return b(a,e)}function R(){let e=document.getElementById("view-settings-chips");if(!e)return;let t=wt(),n=Te(U(t),t.length);e.innerHTML=n.map(o=>`<span class="view-setting-chip ${a.viewSettings.previewFields.includes(o.key)?"active":""}" data-action="view-field" data-label="${u(o.key)}">${c(o.label)}</span>`).join("");let r=a.viewSettings.dateMode||"created";["created","modified"].forEach(o=>{let i=document.getElementById(`date-mode-${o}`);i&&i.classList.toggle("active",o===r)})}function $e(e){let t=a.viewSettings.previewFields,n=t.indexOf(e);n>=0?t.splice(n,1):(t.length>=ht&&t.shift(),t.push(e),a.previewFlashKey=e),p()}function Ie(e){a.viewSettings.dateMode!==e&&(a.viewSettings.dateMode=e,p())}var Ce="";function Be(e){Ce=e||"",A()}function A(){let e=document.getElementById("folder-chips");if(!e)return;if(!a.folders.length){e.innerHTML="";let s=document.getElementById("folder-bar");s&&(s.style.display="none");return}let t=document.getElementById("folder-bar");t&&(t.style.display="");let n=Ce.toLowerCase().trim(),r=n?a.folders.filter(s=>(s.name||"").toLowerCase().includes(n)):a.folders,o=`<span class="folder-chip ${a.activeFolderFilter?"":"active"}" data-action="folder-select" data-id="">All</span>`,i=r.map(s=>`<span class="folder-chip ${a.activeFolderFilter===s.id?"active":""}" data-action="folder-select" data-id="${u(s.id)}" title="${u(s.name)}">
+      <span class="folder-chip-icon" aria-hidden="true">\u{1F4C1}</span>${c(s.name)} <span class="folder-chip-count">${s.entryIds.length}</span>
+    </span>`).join("");e.innerHTML=o+i}function ke(e){a.activeFolderFilter=!e||a.activeFolderFilter===e?null:e,a.pagination.page=1,F(),A()}function p(){F(),K(),R(),A()}function Me(e){a.searchQuery=e;let t=document.getElementById("search-input");t&&(t.value=e),a.pagination.page=1,p()}function T(){return a.searchQuery||document.getElementById("search-input")?.value||""}function Z(e){let t=document.getElementById("pagination-info"),n=document.getElementById("page-prev-btn"),r=document.getElementById("page-next-btn"),o=document.getElementById("page-numbers"),i=document.getElementById("page-size-select");if(!t)return;let{page:s,pageSize:l}=a.pagination,m=$(e);if(l===-1)t.textContent=`Showing all ${_(e,"entry","entries")}`,n.disabled=!0,r.disabled=!0,o.textContent="";else{let f=(s-1)*l+1,g=Math.min(s*l,e);t.textContent=e?`Showing ${f}\u2013${g} of ${e}`:"No entries",n.disabled=s<=1,r.disabled=s>=m,o.textContent=`Page ${s} of ${m}`}i&&(i.value=String(l))}function ee(e){let t=T(),n=$(b(a,t)),r=a.pagination.page+e;r<1||r>n||(a.pagination.page=r,p())}function De(e){a.pagination.pageSize=parseInt(e,10),a.pagination.page=1,p()}var Et=new Intl.Collator(void 0,{sensitivity:"base",numeric:!0});function Ve(e,t){let{field:n,dir:r}=t,o=r==="asc"?1:-1,i=[...e];return i.sort((s,l)=>{if(n==="name")return Et.compare(s.name||"",l.name||"")*o;let m=s[n]||"",f=l[n]||"";return m<f?-1*o:m>f?1*o:0}),i}function Pe(e,t){let[n,r]=String(t).split(":");n&&(e.sort.field=n),r&&(e.sort.dir=r),e.pagination.page=1}function He(e){return Ve(e,a.sort)}function Ne(e){Pe(a,e)}function _e(e){if(!e||e.value==null)return"";let t=String(e.value);return e.type==="date"&&L(t)?E(t):t}var te=2;function Ue(e){if(!e.length)return"";if(e.length<=te)return e.map(o=>`<span class="tag">${c(o)}</span>`).join("");let t=e.slice(0,te),n=e.slice(te),r=n.map(o=>c(o)).join(`
+`);return t.map(o=>`<span class="tag">${c(o)}</span>`).join("")+`<span class="tag tag-more" data-tip="${u(r)}">+${n.length}</span>`}function F(){let e=T(),t=b(a,e);t=He(t);let n=document.getElementById("sort-select");n&&(n.value=`${a.sort.field}:${a.sort.dir}`),a.visibleIds=t.map(d=>d.id);let r=[],o=new Map,i=U(t);a.viewSettings.previewFields=Ae(i,t.length,a.viewSettings.previewFields),r=a.viewSettings.previewFields,o=new Map(i.map(d=>[d.key,d.label])),bt();let s=$(t);a.pagination.page>s&&(a.pagination.page=Math.max(1,s));let l=Fe(t),m=document.getElementById("entries-list"),f=document.getElementById("entries-count");if(f&&(f.textContent=_(t.length,"entry","entries")),l.length===0){let d=e||a.activeTagFilters.length||a.activeFolderFilter;m.innerHTML=`
+      <div class="empty-state">
+        <div class="icon">${d?"\u{1F50D}":"\u{1F4CB}"}</div>
+        <p>${d?"Nothing found":"No entries yet"}</p>
+      </div>`,Z(0),a.previewFlashKey=null;return}let g=a.viewSettings.dateMode||"created";m.innerHTML=l.map(d=>{let v=u(d.id),k=g==="modified"?d.updatedAt:d.createdAt,y=k?H(new Date(k)):"",oe=r.map(M=>{let ct=(d.fields||[]).find(ae=>!ae.encrypted&&S(ae.label)===M);return`<div class="ec-preview-item" data-pkey="${u(M)}">
+        <span class="ec-preview-label">${c(o.get(M)||M)}</span>
+        <span class="ec-preview-value">${c(_e(ct))}</span>
+      </div>`}).join(""),lt=(d.tags||[]).length?`<div class="ec-tags">${Ue(d.tags||[])}</div>`:"";return`
+      <div class="entry-card" data-id="${v}" data-action="view">
+        <div class="ec-top">
+          <div class="name-cell">
+            <div class="icon">${Ke(d.name)}</div>
+            <div class="name-date">
+              <div class="name" title="${u(d.name||"Untitled")}">${c(d.name||"Untitled")}</div>
+              <div class="meta">${c(y)}</div>
+            </div>
+          </div>
+          <button class="btn-icon" title="View" data-action="view" data-id="${v}">\u{1F441}</button>
+        </div>
+        ${oe?`<div class="ec-preview">${oe}</div>`:""}
+        ${lt}
+      </div>`}).join(""),Z(t.length),St()}function St(){let e=a.previewFlashKey;a.previewFlashKey=null,e&&document.querySelectorAll("#entries-list .ec-preview-item[data-pkey]").forEach(t=>{t.dataset.pkey===e&&t.classList.add("col-flash")})}function bt(){let e=document.getElementById("page-title");if(!e)return;let t=a.activeFolderFilter?(a.folders||[]).find(n=>n.id===a.activeFolderFilter):null;e.textContent=t?t.name:"All entries"}function Re(){h("vault-screen"),A(),K(),R(),F()}function Ke(e){let t=(e||"?").trim().charAt(0).toUpperCase()||"\u{1F511}";return c(t)}function Tt(e){let t=e.columns||[],n=e.rows||[],r=`<tr>${t.map(i=>`<th>${c(i)}</th>`).join("")}</tr>`,o=n.map(i=>`<tr>${t.map((s,l)=>`<td>${c(i[l]||"")}</td>`).join("")}</tr>`).join("");return`<table class="view-table">${r}${o}</table>`}function At(e){let t=String(e||"").trim();return t?/^(https?|ftps?|wss?|mailto|tel):/i.test(t)?t:"https://"+t:""}function Ft(e){let t=o=>String(o??"").replace(/\t/g," "),r=[(e.columns||[]).map(t).join("	")];return(e.rows||[]).forEach(o=>r.push((o||[]).map(t).join("	"))),r.join(`
+`)}var je='<span class="masked-placeholder" aria-label="Hidden value">\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022</span>',I=new Map;function Xe(e){let t=e?.dataset.target,n=t&&document.getElementById(t);if(!n||!I.has(t))return;let r=!n.classList.contains("revealed");n.innerHTML=r?I.get(t):je,n.classList.toggle("revealed",r),e.textContent=r?"\u{1F648}":"\u{1F441}"}function Oe(){I.clear()}function ze(e){let t=document.getElementById("view-title");t.textContent=e.name||"Untitled",t.title=e.name||"";let n=document.getElementById("view-body"),r=[];e.fields.forEach(o=>{if(o.type==="table"){r.push({label:o.label||Q(o.type),value:Tt(o),copy:!0,copyText:Ft(o),html:!0});return}let i=o.value||"-";o.type==="date"&&o.value&&L(o.value)&&(i=E(o.value));let s=o.type==="url"&&o.value?At(o.value):null;s&&(i=s),r.push({label:o.label||Q(o.type),value:i,copy:!!o.value,sensitive:!!o.encrypted&&!!o.value,multiline:o.type==="multiline",link:s,copyText:o.encrypted&&o.value?String(i):void 0})}),e.tags&&e.tags.length&&r.push({label:"Tags",value:e.tags.map(o=>c(o)).join(" "),copy:!0,copyText:e.tags.join(", "),html:!0}),r.push({label:"Created",value:e.createdAt?N(new Date(e.createdAt)):"-",copy:!1,muted:!0}),r.push({label:"Modified",value:e.updatedAt?N(new Date(e.updatedAt)):"-",copy:!1,muted:!0}),I.clear(),n.innerHTML=r.map((o,i)=>{let s=`view-val-${i}`,l;o.html?l=o.value:o.link?l=`<a class="view-link" href="${u(o.link)}" target="_blank" rel="noopener noreferrer">${c(o.value)}</a>`:l=c(o.value),o.sensitive&&(I.set(s,l),l=je);let m=o.multiline?"view-value-multiline":o.muted?"view-value-muted":"",f=o.sensitive?' class="masked-sensitive"':"",g=o.sensitive?`<button type="button" class="reveal-btn" data-action="reveal" data-target="${s}" title="Show / hide">\u{1F441}</button>`:"",d=o.copy?`<button type="button" class="copy-btn" data-copy-target="${s}" title="Copy">\u{1F4CB}</button>`:"",v=g||d?`<div class="view-value-actions">${g}${d}</div>`:"";return`<div class="view-field"><div class="view-label">${c(o.label)}</div>
+      <div class="view-value ${m}"><span id="${s}"${f}>${l}</span>${v}</div></div>`}).join(""),r.forEach((o,i)=>{if(!o.copy)return;let s=n.querySelector(`[data-copy-target="view-val-${i}"]`);s&&s.addEventListener("click",()=>{let l=document.getElementById(`view-val-${i}`);ue(o.copyText||(l?l.textContent:""))})})}function Ge(e){let t=a.entries.find(n=>n.id===e);if(!t){w("Entry not found","error");return}ze(t),document.getElementById("view-modal").classList.add("active")}function x(){let e=document.getElementById("view-modal");e&&e.classList.remove("active");let t=document.getElementById("view-body");t&&(t.innerHTML=""),Oe()}var B=!1,ne=0,re=0,C=0,j=null,Ye=null;function We(e,t){X(),B=!0,Ye=t,ne=e>0?e*1e3:0,re=Date.now(),C=document.hidden?Date.now():0,j=setInterval(Qe,5e3)}function X(){B=!1,j&&clearInterval(j),j=null}function qe(){let e=Ye;X(),e&&e()}function Qe(){B&&ne&&Date.now()-re>=ne&&qe()}function xt(){B&&(re=Date.now())}function Lt(){if(!B)return;if(document.hidden){C=Date.now();return}let e=C?Date.now()-C:0;if(C=0,e>=6e4){qe();return}Qe()}function Je(){["keydown","mousedown","touchstart","scroll"].forEach(e=>document.addEventListener(e,xt,{passive:!0,capture:!0})),document.addEventListener("visibilitychange",Lt)}function Ze(e){let t=new Set;return e.map(n=>({...n,entryIds:(n.entryIds||[]).filter(r=>t.has(r)?!1:(t.add(r),!0))}))}function et(){Object.assign(a,V())}function tt(){let e=document.getElementById("secret-key");e&&(e.value=se(e.value))}async function O(){let e=document.getElementById("login-error");e.textContent="";let t=document.getElementById("master-password").value,n=document.getElementById("secret-key").value;if(!t.trim()){e.textContent="Enter master password";return}let r=document.getElementById("unlock-btn");r.disabled=!0,r.textContent="Verifying\u2026";try{let{payload:o}=await de(a.blob,{password:t,secret:n});a.entries=Array.isArray(o.entries)?o.entries:[],a.folders=Ze(Array.isArray(o._folders)?o._folders:[]),document.getElementById("master-password").value="",document.getElementById("secret-key").value="",et(),Re();let i=o.settings||{};We(Number(i.timeout??Y.timeout)||0,$t),w("Vault unlocked","success")}catch{e.textContent="Wrong master password or secret key"}finally{r.disabled=!1,r.textContent="Unlock"}}function nt(){X(),a.entries=[],a.folders=[],et();let e=t=>{let n=document.getElementById(t);n&&(n.value="")};["search-input","master-password","secret-key","adv-date-from","adv-date-to"].forEach(e),["entries-list","folder-chips","tags-filter-chips","view-settings-chips","adv-fields-checks","page-numbers"].forEach(t=>{let n=document.getElementById(t);n&&(n.innerHTML="")}),x()}function $t(){nt(),h("unlock-screen"),w("Locked","info")}function rt(){nt(),a.blob=null,a.fileName="";let e=document.getElementById("file-input");e&&(e.value=""),h("file-screen")}function It(){let e=document.getElementById("adv-fields-checks");if(!e)return;let t=be();e.innerHTML=t.map(({key:n,label:r})=>{let o=a.advancedSearch.inFields.includes(n);return`<label><input type="checkbox" value="${u(n)}" ${o?"checked":""}
+      data-change="adv-field" data-label="${u(n)}">${c(r)}</label>`}).join("")}function ot(e){let t=a.advancedSearch.inFields.indexOf(e);t>=0?a.advancedSearch.inFields.splice(t,1):a.advancedSearch.inFields.push(e),a.pagination.page=1,p()}function at(){let e=document.getElementById("advanced-search-panel");e.style.display==="none"||!e.style.display?(e.style.display="block",It(),Ct()):e.style.display="none"}function Ct(){let e=document.getElementById("adv-date-from"),t=document.getElementById("adv-date-to"),n=document.getElementById("adv-date-mode");e&&(e.value=a.advancedSearch.dateFrom),t&&(t.value=a.advancedSearch.dateTo),n&&(n.value=a.advancedSearch.dateMode)}function z(){let e=document.getElementById("adv-date-from"),t=document.getElementById("adv-date-to"),n=document.getElementById("adv-date-mode");e&&(a.advancedSearch.dateFrom=e.value),t&&(a.advancedSearch.dateTo=t.value),n&&(a.advancedSearch.dateMode=n.value),a.pagination.page=1,p()}function G(e,t,n){document.addEventListener(n,r=>{let o=r.target.closest(`[data-${t}]`);if(!o)return;let i=e[o.dataset[t]];i&&i(o,r)})}function it({CLICK:e,CHANGE:t,INPUT:n,KEYDOWN:r}){e&&G(e,"action","click"),t&&G(t,"change","change"),n&&G(n,"input","input"),r&&G(r,"keydown","keydown")}var Bt={unlock:()=>O(),reset:()=>rt(),"view-close":()=>x(),view:e=>Ge(e.dataset.id),reveal:e=>Xe(e),"tag-filter":e=>xe(e.dataset.tag),"clear-tags":()=>Le(),"view-field":e=>$e(e.dataset.label),"date-mode":e=>Ie(e.dataset.mode),"page-prev":()=>ee(-1),"page-next":()=>ee(1),"folder-select":e=>ke(e.dataset.id),"adv-toggle":()=>at(),"pw-toggle":e=>{let t=document.getElementById(e.dataset.target);t&&(t.type==="password"?(t.type="text",e.textContent="\u{1F648}"):(t.type="password",e.textContent="\u{1F441}"))}},kt={sort:e=>{Ne(e.value),p()},"page-size":e=>De(e.value),"adv-field":e=>ot(e.dataset.label)},Mt={search:e=>Me(e.value),"folder-search":e=>Be(e.value),"secret-key":()=>tt()};function st(){it({CLICK:Bt,CHANGE:kt,INPUT:Mt})}function Dt(){let e=document.getElementById("adv-date-from"),t=document.getElementById("adv-date-to"),n=document.getElementById("adv-date-mode");e&&e.addEventListener("change",z),t&&t.addEventListener("change",z),n&&n.addEventListener("change",z)}(function(){ce(),st(),Je(),Dt();let t=n=>{let r=document.getElementById(n);r&&r.addEventListener("keydown",o=>{o.key==="Enter"&&O()})};t("master-password"),t("secret-key"),document.addEventListener("keydown",n=>{n.key==="Escape"&&x()})})();})();
+
+</script>
+</body>
+</html>

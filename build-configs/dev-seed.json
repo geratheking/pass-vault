@@ -1,0 +1,140 @@
+{
+  "password": "demo-vault-2026",
+  "secretKey": "VLTDEM23456789ABCDEF",
+  "_folders": [
+    { "id": "folder-work", "name": "Work", "entryIds": ["seed-github", "seed-jira", "seed-slack", "seed-figma", "seed-api"] },
+    { "id": "folder-personal", "name": "Personal", "entryIds": ["seed-netflix", "seed-bank"] }
+  ],
+  "entries": [
+    {
+      "id": "seed-github",
+      "name": "GitHub",
+      "tags": ["work", "dev"],
+      "createdAt": "2025-11-02T09:15:00Z",
+      "updatedAt": "2026-08-14T10:30:00Z",
+      "fields": [
+        { "id": "fld-gh-url", "type": "url", "label": "URL", "value": "https://github.com", "encrypted": false },
+        { "id": "fld-gh-login", "type": "text", "label": "Login", "value": "dev-user", "encrypted": false },
+        { "id": "fld-gh-pass", "type": "password", "label": "Password", "value": "Tr0ub4dor&3", "encrypted": true }
+      ]
+    },
+    {
+      "id": "seed-jira",
+      "name": "Jira",
+      "tags": ["work"],
+      "createdAt": "2025-11-02T09:20:00Z",
+      "updatedAt": "2026-08-01T14:05:00Z",
+      "fields": [
+        { "id": "fld-jr-url", "type": "url", "label": "URL", "value": "https://jira.example.com", "encrypted": false },
+        { "id": "fld-jr-mail", "type": "email", "label": "Email", "value": "dev-user@example.com", "encrypted": false },
+        { "id": "fld-jr-pass", "type": "password", "label": "Password", "value": "Xk9#mQ2vLp7z", "encrypted": true }
+      ]
+    },
+    {
+      "id": "seed-slack",
+      "name": "Slack",
+      "tags": ["work"],
+      "createdAt": "2025-12-10T11:00:00Z",
+      "updatedAt": "2026-07-22T08:45:00Z",
+      "fields": [
+        { "id": "fld-sl-login", "type": "text", "label": "Login", "value": "dev-user", "encrypted": false },
+        { "id": "fld-sl-notes", "type": "multiline", "label": "Notes", "value": "Workspace: acme-corp\nSAML SSO via Okta, MFA on phone.", "encrypted": false }
+      ]
+    },
+    {
+      "id": "seed-figma",
+      "name": "Figma",
+      "tags": ["work", "dev"],
+      "createdAt": "2026-01-15T16:30:00Z",
+      "updatedAt": "2026-08-20T17:10:00Z",
+      "fields": [
+        { "id": "fld-fg-mail", "type": "email", "label": "Email", "value": "design-dev@example.com", "encrypted": false },
+        { "id": "fld-fg-pass", "type": "password", "label": "Password", "value": "Qw2eRt3yUi4o", "encrypted": true },
+        { "id": "fld-fg-date", "type": "date", "label": "Plan renews", "value": "2026-10-01T14:30", "withTime": true, "encrypted": false }
+      ]
+    },
+    {
+      "id": "seed-gmail",
+      "name": "Gmail",
+      "tags": ["personal"],
+      "createdAt": "2025-10-01T08:00:00Z",
+      "updatedAt": "2026-06-15T19:25:00Z",
+      "fields": [
+        { "id": "fld-gm-mail", "type": "email", "label": "Email", "value": "personal-mail@gmail.com", "encrypted": false },
+        { "id": "fld-gm-pass", "type": "password", "label": "Password", "value": "Aa1Bb2Cc3Dd4!!", "encrypted": true },
+        { "id": "fld-gm-code", "type": "numeric", "label": "Recovery code #", "value": "482913", "encrypted": false }
+      ]
+    },
+    {
+      "id": "seed-netflix",
+      "name": "Netflix",
+      "tags": ["personal"],
+      "createdAt": "2026-02-14T21:00:00Z",
+      "updatedAt": "2026-08-25T22:30:00Z",
+      "fields": [
+        { "id": "fld-nf-login", "type": "text", "label": "Profile", "value": "Dev (family plan)", "encrypted": false },
+        { "id": "fld-nf-date", "type": "date", "label": "Plan renews", "value": "2026-09-14", "withTime": false, "encrypted": false }
+      ]
+    },
+    {
+      "id": "seed-bank",
+      "name": "Bank Online",
+      "tags": ["banking"],
+      "createdAt": "2025-09-12T10:10:00Z",
+      "updatedAt": "2026-05-28T07:40:00Z",
+      "fields": [
+        { "id": "fld-bk-acct", "type": "text", "label": "Account number", "value": "4219 8765 3321", "encrypted": false },
+        { "id": "fld-bk-pass", "type": "password", "label": "Password", "value": "Vv4Bb5Nn6Mm7!!", "encrypted": true },
+        { "id": "fld-bk-notes", "type": "multiline", "label": "Notes", "value": "OTP via app, never share.", "encrypted": false }
+      ]
+    },
+    {
+      "id": "seed-vps",
+      "name": "VPS Hosting",
+      "tags": ["dev", "banking"],
+      "createdAt": "2026-05-01T23:50:00Z",
+      "updatedAt": "2026-08-28T06:20:00Z",
+      "fields": [
+        { "id": "fld-vps-url", "type": "url", "label": "Panel URL", "value": "https://panel.hosting.example.com", "encrypted": false },
+        { "id": "fld-vps-pass", "type": "password", "label": "Root password", "value": "Ww6Ee7Rr8Tt9!!", "encrypted": true },
+        {
+          "id": "fld-vps-table",
+          "type": "table",
+          "label": "Deploy matrix",
+          "columns": ["Env", "Region"],
+          "rows": [["prod", "eu-west-1"], ["staging", "us-east-2"]],
+          "encrypted": false
+        }
+      ]
+    },
+    {
+      "id": "seed-wallet",
+      "name": "Crypto wallet",
+      "tags": ["banking"],
+      "createdAt": "2026-03-03T18:20:00Z",
+      "updatedAt": "2026-07-30T20:15:00Z",
+      "fields": [
+        {
+          "id": "fld-wlt-bip39",
+          "type": "bip39",
+          "label": "Recovery phrase",
+          "value": "abandon ability able about above absent absorb abstract absurd abuse access accident",
+          "wordCount": 12,
+          "encrypted": true
+        },
+        { "id": "fld-wlt-addr", "type": "text", "label": "Address", "value": "bc1qdemo0exampleaddress42", "encrypted": false }
+      ]
+    },
+    {
+      "id": "seed-api",
+      "name": "Internal API",
+      "tags": ["dev"],
+      "createdAt": "2026-07-01T12:00:00Z",
+      "updatedAt": "2026-08-30T09:00:00Z",
+      "fields": [
+        { "id": "fld-api-key", "type": "text", "label": "API key", "value": "sk-demo-7f3a9c2e51b4d806", "encrypted": true },
+        { "id": "fld-api-notes", "type": "multiline", "label": "Notes", "value": "Rate limit: 60 req/min.\nRotate quarterly.", "encrypted": false }
+      ]
+    }
+  ]
+}

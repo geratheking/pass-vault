@@ -1,0 +1,723 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  color-scheme: dark;
+  --bg: #000000; --surface: #0f0f0f; --surface2: #171717; --surface3: #1f1f1f;
+  --border: #2a2a2a; --border-strong: #3a3a3a;
+  --text: #f8f8f8; --text2: #a8a8a8; --text3: #727272;
+  /* Accent color: IBM Carbon blue */
+  --accent: #0f62fe; --accent2: #0f62fe; --accent-hover: #0043ce;
+  --accent-soft: #1667e933; --accent-soft-text: #689cf1; --selected-bg: #031532;
+  --danger: #fa4d56; --danger2: #dc2626; --success: #42be65; --warning: #f1c21b;
+  --radius-sm: 6px; --radius: 8px; --radius-md: 12px; --radius-lg: 16px; --radius-pill: 999px;
+  --shadow: 0 16px 48px rgba(0,0,0,0.6); --transition: 0.15s ease;
+  --font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+  /* Custom select arrow: Opera/Chromium repaint the native arrow gray on hover.
+     URL-encoded so it is safe inside url() in every browser. */
+  --select-arrow: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='10'%20height='6'%20viewBox='0%200%2010%206'%3E%3Cpath%20d='M1%201l4%204%204-4'%20fill='none'%20stroke='%23a8a8a8'%20stroke-width='1.5'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+html { font-size: 15px; }
+body {
+  font-family: var(--font);
+  background: var(--bg); color: var(--text); min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+button { cursor: pointer; font-family: inherit; }
+input, textarea, select { font-family: inherit; }
+
+/* Selects: hide the native arrow (Opera/Chromium repaint it gray on hover) and draw our own.
+   The -webkit prefix covers older Safari; color-scheme: dark darkens the popup in Chromium/Firefox. */
+select {
+  -webkit-appearance: none; appearance: none;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  background-size: 10px 6px;
+  cursor: pointer;
+}
+/* Firefox paints the dropdown list from option colors, so pin them to the theme.
+   Harmless in Chromium, which uses color-scheme. */
+select option { background-color: var(--surface2); color: var(--text); }
+
+/* Shared bases: one definition per control type. Context classes add only padding,
+   font-size and width, so the ~15 input and 6 select styles don't repeat the box. */
+.input {
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); outline: none; transition: border-color var(--transition);
+}
+.input:focus { border-color: var(--accent); }
+.input--surface { background: var(--surface2); }
+.input--borderless { background: transparent; border: none; }
+/* Select base: the box only; each context sets its own background, padding and font-size. */
+.select {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); outline: none; cursor: pointer;
+}
+.select:focus { border-color: var(--accent); }
+
+#login-screen {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 100vh; width: 100%; padding: 1rem;
+}
+.login-box {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-lg); padding: 2.5rem; width: 100%; max-width: 420px;
+  box-shadow: var(--shadow); text-align: center;
+}
+.login-box .logo { font-size: 3rem; margin-bottom: 0.5rem; }
+.login-box h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
+.login-box .subtitle { color: var(--text2); font-size: 0.85rem; margin-bottom: 2rem; text-align: left }
+.login-box .input-group { margin-bottom: 1rem; text-align: left; }
+.login-box label { display: block; font-size: 0.8rem; color: var(--text2); margin-bottom: 0.35rem; }
+/* The box (background, border, radius, color, outline, focus) comes from the shared .input base. */
+.login-box input[type="password"],
+.login-box input[type="text"] {
+  width: 100%; padding: 0.7rem 1rem; font-size: 0.95rem;
+}
+.login-box .password-field input { padding-right: 2.8rem; }
+.login-box .btn-row { display: flex; gap: 0.75rem; margin-top: 1.5rem; }
+.login-box .btn-row button { flex: 1; }
+.login-box .hint { font-size: 0.75rem; color: var(--text3); margin-top: 1.5rem; line-height: 1.5; }
+.crypto-error { color: var(--danger); font-size: 0.9rem; line-height: 1.5; text-align: left; }
+.secret-key-display {
+  font-family: ui-monospace, 'Cascadia Code', 'Consolas', monospace;
+  font-size: 1.05rem; letter-spacing: 0.12em; text-align: center;
+  background: var(--bg); border: 1px dashed var(--accent); border-radius: var(--radius);
+  padding: 1rem; margin: 1rem 0; word-break: break-all; color: var(--accent);
+  user-select: all;
+}
+.secret-warning { font-size: 0.82rem; color: var(--warning); line-height: 1.5; margin-bottom: 1rem; }
+.secret-confirm-row { display: flex; align-items: flex-start; gap: 0.5rem; font-size: 0.82rem; color: var(--text2); margin: 1rem 0; text-align: left; }
+.secret-confirm-row input { margin-top: 0.2rem; flex-shrink: 0; }
+.secret-mode-row { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+.secret-mode-row .btn.active { background: var(--accent2); color: #fff; border-color: var(--accent2); }
+.secret-hint { font-size: 0.75rem; color: var(--text3); line-height: 1.5; margin-top: 0.35rem; }
+.secret-error { font-size: 0.78rem; color: var(--danger); margin-top: 0.35rem; min-height: 1.2em; }
+/* Inline length-limit error under an entry-modal field; hidden until the value is over the cap. */
+.field-length-error { font-size: 0.78rem; color: var(--danger); margin-top: 0.35rem; }
+
+.btn {
+  padding: 0.6rem 1.2rem; border: 1px solid transparent; border-radius: var(--radius);
+  font-size: 0.85rem; font-weight: 600; transition: all var(--transition);
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem;
+}
+.btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-primary:disabled { background: var(--surface3); border-color: var(--border); color: var(--text3); cursor: default; }
+.btn-secondary { background: var(--surface3); color: var(--text); border-color: var(--border); }
+.btn-secondary:hover { background: #2a2a2a; border-color: var(--border-strong); }
+.btn-danger { background: var(--danger2); color: #fff; border-color: var(--danger2); }
+.btn-danger:hover { background: #ef4444; border-color: #ef4444; }
+.btn-danger:disabled { background: var(--surface3); color: var(--text3); border-color: var(--border); cursor: default; }
+.btn-ghost { background: transparent; color: var(--text2); border: none; }
+.btn-ghost:hover { color: var(--text); }
+.btn-sm { padding: 0.35rem 0.7rem; font-size: 0.78rem; }
+.btn-icon {
+  width: 34px; height: 34px; padding: 0; border-radius: var(--radius);
+  display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: 1px solid transparent; color: var(--text2);
+  font-size: 1rem; transition: all var(--transition);
+}
+.btn-icon:hover { background: var(--surface2); color: var(--text); border-color: var(--border); }
+
+#app-screen { display: none; width: 100%; padding: 1rem; }
+.app-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 1rem 0; border-bottom: 1px solid var(--border); margin-bottom: 1rem;
+  flex-wrap: wrap; gap: 0.75rem;
+}
+.header-actions { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.search-box {
+  display: flex; align-items: center; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 0 0.75rem; gap: 0.5rem;
+}
+/* The box comes from the shared .input base; input--borderless removes the border and background. */
+.search-box input {
+  padding: 0.55rem 0; font-size: 0.85rem; width: 180px;
+}
+.search-box input::placeholder { color: var(--text3); }
+.search-box svg { color: var(--text3); flex-shrink: 0; }
+
+.toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;
+}
+.toolbar .count { font-size: 0.8rem; color: var(--text3); }
+
+/* Static columns (check/name/tags/actions) keep a constant width; preview columns are the only
+   flexible ones (minmax(150px, 1fr)). The spacer track is always in the DOM: it absorbs free space
+   when no preview is selected, and is 0 wide otherwise. */
+.entries-head, .entry-row {
+  display: grid;
+  grid-template-columns: 28px 300px 1fr 150px 110px;
+  column-gap: 0.75rem;
+  align-items: center;
+}
+.entries-head.cols-1, .entry-row.cols-1 {
+  grid-template-columns: 28px 300px minmax(150px, 1fr) 0 150px 110px;
+}
+.entries-head.cols-2, .entry-row.cols-2 {
+  grid-template-columns: 28px 300px minmax(150px, 1fr) minmax(150px, 1fr) 0 150px 110px;
+}
+
+/* One width floor for the whole main column (bars + table): rows keep their designed width
+   and scroll horizontally inside .main-content when it is narrower. */
+.main-content > *, .entry-row { min-width: 1000px; }
+
+.entries-head {
+  padding: 0 0.85rem 0.45rem;
+  font-size: 0.7rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  color: var(--text3);
+}
+.entries-head .eh-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.entry-row {
+  padding: 0.7rem 0.85rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  cursor: pointer; transition: background var(--transition), border-color var(--transition);
+}
+.entry-row:hover { background: var(--surface2); border-color: var(--border-strong); }
+.entry-row.selected { background: var(--selected-bg); border-color: var(--accent); }
+.entry-row .grid-cell { min-width: 0; }
+.entry-row .check-cell { display: flex; align-items: center; }
+.entry-row .name-cell { display: flex; align-items: center; gap: 0.6rem; }
+.entry-row .name-cell .icon {
+  width: 40px; height: 40px; border-radius: var(--radius); flex-shrink: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; font-weight: 700;
+  background: var(--accent-soft); color: var(--accent-soft-text);
+}
+.entry-row .name-date { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+.entry-row .name-date .name { font-weight: 600; font-size: 0.92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-row .name-date .meta { font-size: 0.78rem; color: var(--text3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.entry-row .preview-cell { font-size: 0.88rem; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* A newly added preview column flashes for 1 second (from the view-settings toggle). */
+@keyframes col-flash { from { background-color: rgba(15, 98, 254, 0.35); } to { background-color: transparent; } }
+.col-flash { animation: col-flash 1s ease-out; border-radius: var(--radius-sm); }
+.entry-row .tags-cell { display: flex; align-items: center; gap: 0.35rem; cursor: default; }
+/* Entry tags and the "+N" tooltip, shared by the vault row (.entry-row) and the iOS card
+   (.entry-card); one definition so the two sheets can't drift apart. */
+.entry-row .tag, .entry-card .tag {
+  font-size: 0.72rem; padding: 0.2rem 0.6rem; border-radius: var(--radius-pill);
+  background: var(--accent-soft); color: var(--accent-soft-text);
+  white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+.entry-row .tag-more, .entry-card .tag-more { position: relative; cursor: default; flex-shrink: 0; }
+.entry-row .tag-more::after, .entry-card .tag-more::after {
+  content: attr(data-tip);
+  position: absolute; bottom: calc(100% + 8px); right: 0;
+  background: var(--surface3); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  padding: 0.5rem 0.7rem; font-size: 0.75rem; line-height: 1.5; color: var(--text);
+  white-space: pre-line; width: max-content; max-width: 260px;
+  box-shadow: var(--shadow); z-index: 100;
+  opacity: 0; pointer-events: none; transition: opacity 0.12s ease;
+}
+.entry-row .tag-more:hover::after, .entry-card .tag-more:hover::after { opacity: 1; }
+.entry-row .actions-cell { display: flex; gap: 0.15rem; justify-content: flex-end; opacity: 0; transition: opacity var(--transition); }
+.entry-row:hover .actions-cell { opacity: 1; }
+.entry-row .actions-cell .btn-icon { width: 30px; height: 30px; font-size: 0.85rem; }
+
+.empty-state {
+  text-align: center; padding: 3rem 1rem; color: var(--text3);
+}
+.empty-state .icon { font-size: 3rem; margin-bottom: 1rem; }
+.empty-state p { font-size: 0.9rem; margin-bottom: 1rem; }
+
+.modal-overlay {
+  display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6);
+  z-index: 1000; align-items: center; justify-content: center; padding: 1rem;
+  backdrop-filter: blur(4px);
+}
+.modal-overlay.active { display: flex; }
+/* MP confirm and change-MP must stack above the modal that opened them (e.g. Settings);
+   with the same z-index, DOM order would win. */
+#mp-modal, #change-mp-modal, #discard-modal { z-index: 1100; }
+.search-adv-toggle.active { color: var(--accent); position: relative; }
+.search-adv-toggle.active::after {
+  content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px;
+  border-radius: 50%; background: var(--accent);
+}
+.adv-date-warning { color: var(--warning); font-size: 0.78rem; margin: 0.25rem 0 0; }
+.adv-search-actions { justify-content: flex-end; }
+/* Entry modal: saving an incomplete entry flashes the blocking field (saveEntry → flagBlocker). */
+.save-blocker { animation: saveBlockerFlash 1.6s ease; border-radius: var(--radius); }
+@keyframes saveBlockerFlash {
+  0%, 60% { box-shadow: 0 0 0 2px var(--danger); }
+  100% { box-shadow: 0 0 0 2px transparent; }
+}
+[data-action="entry-save"].is-incomplete { opacity: 0.75; }
+.modal {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  width: 100%; max-width: var(--modal-max-width, 560px); max-height: 90vh; overflow-y: auto;
+  box-shadow: var(--shadow); animation: modalIn 0.2s ease;
+}
+.modal-sm { --modal-max-width: 380px; }
+.modal-md { --modal-max-width: 400px; }
+.modal-lg { --modal-max-width: 440px; }
+.modal-xl { --modal-max-width: 460px; }
+.modal-2xl { --modal-max-width: 500px; }
+.modal-body label { color: var(--text2); }
+@keyframes modalIn { from { opacity: 0; transform: scale(0.95) translateY(10px); } to { opacity: 1; transform: none; } }
+.modal-header {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  padding: 1.2rem 1.5rem; border-bottom: 1px solid var(--border);
+}
+/* Titles show entry names (up to 255 chars, possibly without spaces). They shrink and break
+   anywhere instead of stretching the dialog: 3-line cap, ellipsis, full name in the tooltip.
+   The close button never shrinks. */
+.modal-header h2 {
+  font-size: 1.1rem; font-weight: 700; min-width: 0; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden;
+}
+.modal-header > .btn-icon { flex-shrink: 0; }
+.modal-body { padding: 1.5rem; }
+.modal-footer {
+  display: flex; justify-content: flex-end; gap: 0.75rem;
+  padding: 1rem 1.5rem; border-top: 1px solid var(--border);
+}
+.form-group { margin-bottom: 1rem; }
+.form-group label { display: block; font-size: 0.78rem; color: var(--text2); font-weight: 500; }
+/* The box (background, border, radius, color, outline, focus)
+   comes from the shared .input / .select bases. */
+.form-group input, .form-group textarea {
+  width: 100%; padding: 0.6rem 0.85rem; font-size: 0.88rem;
+}
+.form-group select {
+  width: 100%; padding: 0.6rem 0.85rem; padding-right: 2.2rem; font-size: 0.88rem;
+  background-color: var(--bg);
+}
+.form-group textarea { resize: vertical; min-height: 70px; }
+.form-group .row { display: flex; gap: 0.75rem; }
+.form-group .row > * { flex: 1; }
+.password-field { position: relative; }
+.password-field input { padding-right: 2.8rem; }
+.password-field .toggle-vis {
+  position: absolute; right: 0.5rem; top: 50%; transform: translateY(-50%);
+  background: none; border: none; color: var(--text3); cursor: pointer; padding: 0.2rem;
+  font-size: 1rem;
+}
+.password-field .toggle-vis:hover { color: var(--text); }
+.multiline-mask-wrap .toggle-vis { top: 0.6rem; transform: none; }
+.field-masked-blur { filter: blur(6px); user-select: none; transition: filter 0.15s ease; }
+.tags-input-wrap {
+  display: flex; flex-wrap: wrap; gap: 0.3rem; padding: 0.3rem 0.5rem;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  min-height: 38px; align-items: center;
+}
+.tags-input-wrap .tag {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+  font-size: 0.78rem; padding: 0.25rem 0.6rem; border-radius: var(--radius-pill);
+  background: var(--accent-soft); color: var(--accent-soft-text);
+}
+.tags-input-wrap .tag button {
+  background: none; border: none; color: var(--accent-soft-text); cursor: pointer;
+  font-size: 0.85rem; padding: 0; line-height: 1;
+}
+.tags-input-wrap .tag button:hover { color: #fff; }
+/* The box comes from the shared .input base; input--borderless removes the border and background. */
+.tags-input-wrap input {
+  font-size: 0.82rem; flex: 1; min-width: 80px; padding: 0.2rem 0;
+}
+.password-strength { height: 3px; border-radius: 99px; margin-top: 0.4rem; transition: all 0.3s; }
+.password-strength-bar { height: 100%; border-radius: 99px; transition: all 0.3s; }
+
+.session-bar {
+  position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 999;
+  background: var(--surface2);
+}
+.session-bar .fill {
+  height: 100%; background: var(--accent); transition: width 1s linear;
+  border-radius: 0 99px 99px 0;
+}
+
+.toast-container { position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 2000; display: flex; flex-direction: column; gap: 0.5rem; }
+.toast {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0.7rem 1rem; font-size: 0.82rem; color: var(--text);
+  box-shadow: var(--shadow); animation: toastIn 0.3s ease;
+  display: flex; align-items: center; gap: 0.5rem;
+}
+@keyframes toastIn { from { opacity: 0; transform: translateX(20px); } }
+.toast.success { border-left: 3px solid var(--success); }
+.toast.error { border-left: 3px solid var(--danger); }
+.toast.info { border-left: 3px solid var(--accent); }
+.folder-move-hint { color: var(--text3); font-size: 0.75rem; }
+.toast .toast-link { margin-left: 0.5rem; color: var(--accent); white-space: nowrap; text-decoration: underline; }
+
+.view-field { margin-bottom: 1rem; }
+.view-field .view-label { font-size: 0.72rem; color: var(--text3); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.3rem; }
+.view-field .view-value {
+  font-size: 0.95rem; color: var(--text); word-break: break-all;
+  background: var(--bg); padding: 0.6rem 0.85rem; border-radius: var(--radius);
+  border: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+}
+.view-field .view-value > span { min-width: 0; }
+.view-field .view-value.view-value-multiline { white-space: pre-wrap; }
+.view-field .view-value.view-value-muted { font-size: 0.82rem; color: var(--text3); }
+.view-field .view-value .view-value-actions { display: inline-flex; gap: 0.1rem; flex-shrink: 0; margin-left: auto; }
+/* The copy and reveal buttons are the same control, so they share one definition. */
+.view-field .view-value .copy-btn, .view-field .view-value .reveal-btn {
+  background: none; border: none; color: var(--text3); cursor: pointer; font-size: 0.85rem;
+  flex-shrink: 0; padding: 0.2rem;
+}
+.view-field .view-value .copy-btn:hover, .view-field .view-value .reveal-btn:hover { color: var(--accent); }
+.view-field .view-value .masked-sensitive {
+  filter: blur(6px); user-select: none; transition: filter 0.15s ease;
+}
+.view-field .view-value .masked-sensitive.revealed { filter: none; user-select: text; }
+
+.view-field .view-value a.view-link { color: var(--accent); text-decoration: underline; word-break: break-all; }
+.view-field .view-value a.view-link:hover { color: var(--text); }
+/* While masked (encrypted) the link is not clickable; reveal it first. */
+.masked-sensitive:not(.revealed) a.view-link { pointer-events: none; }
+
+.settings-section { margin-bottom: 1.5rem; }
+.settings-section h3 { font-size: 0.9rem; margin-bottom: 0.75rem; color: var(--text2); }
+.settings-row { display: flex; align-items: center; justify-content: space-between; padding: 0.5rem 0; gap: 0.75rem; }
+.settings-row label { font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.4rem; }
+.help-icon {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 1.05rem; height: 1.05rem; border-radius: 50%;
+  border: 1px solid var(--border-strong); color: var(--text3);
+  font-size: 0.68rem; font-weight: 600; line-height: 1; cursor: help;
+  transition: color var(--transition), border-color var(--transition);
+}
+.help-icon:hover, .help-icon:focus { color: var(--accent); border-color: var(--accent); outline: none; }
+.help-tip {
+  position: fixed; z-index: 2000; max-width: 260px;
+  background: var(--surface3); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); padding: 0.5rem 0.7rem;
+  font-size: 0.75rem; line-height: 1.5; text-align: left;
+  box-shadow: var(--shadow);
+  opacity: 0; visibility: hidden; transition: opacity 0.12s ease;
+  pointer-events: none;
+}
+.help-tip.active { opacity: 1; visibility: visible; }
+/* The box (border, radius, color, outline, cursor, focus) comes from the shared .select base. */
+.settings-row select, .settings-row input {
+  background-color: var(--bg); padding: 0.4rem 0.6rem; font-size: 0.82rem;
+}
+.settings-row select { padding-right: 1.9rem; }
+.settings-warning {
+  font-size: 0.78rem; color: var(--warning); line-height: 1.5;
+  background: rgba(241, 194, 27, 0.08); border: 1px solid rgba(241, 194, 27, 0.35);
+  border-radius: var(--radius); padding: 0.5rem 0.7rem; margin: 0.25rem 0 0.5rem;
+}
+
+@media (min-width: 768px) {
+  #view-modal { justify-content: flex-end; padding: 0; background: rgba(0,0,0,0.35); }
+  #view-modal .modal {
+    max-width: 440px; width: 440px; height: 100vh; max-height: 100vh;
+    border-radius: 0; border-top: none; border-right: none; border-bottom: none;
+    animation: slideInRight 0.2s ease; display: flex; flex-direction: column;
+  }
+  #view-modal .modal-body { flex: 1; }
+}
+@keyframes slideInRight { from { transform: translateX(100%); } to { transform: none; } }
+
+@media (max-width: 600px) {
+  .modal { max-width: 100%; margin: 0.5rem; }
+  .login-box { padding: 1.5rem; }
+}
+
+.field-row {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 0.85rem; margin-bottom: 0.85rem;
+}
+.field-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.6rem; }
+.field-head-spacer { flex: 1; }
+/* The box comes from the shared .input base. */
+.field-row .field-label-input {
+  width: 150px; flex-shrink: 0; font-size: 0.85rem; padding: 0.35rem 0.6rem;
+}
+.field-type-badge {
+  font-size: 0.8rem; color: var(--text); background: var(--surface3);
+  padding: 0.3rem 0.7rem; border-radius: var(--radius); white-space: nowrap; font-weight: 600;
+}
+.field-row .field-enc-toggle {
+  font-size: 0.82rem; color: var(--text2); display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; line-height: 1;
+}
+.field-row .field-enc-toggle input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); flex-shrink: 0; }
+.field-del-btn { width: 34px; height: 34px; font-size: 1rem; color: var(--danger); }
+.field-del-btn:hover { background: rgba(250,77,86,0.12); color: var(--danger); border-color: transparent; }
+.field-eye-btn { width: 34px; height: 34px; font-size: 1rem; color: var(--text3); }
+.field-eye-btn:hover { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+/* The box comes from the shared .input base. */
+.field-value-input {
+  width: 100%; padding: 0.6rem 0.85rem; font-size: 0.9rem;
+}
+.date-field-wrap { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.date-field-wrap .field-value-input { flex: 1; min-width: 140px; }
+.date-field-wrap .password-field { flex: 1; min-width: 140px; }
+.date-field-wrap .field-time-input { flex: 0 1 auto; width: 96px; min-width: 0; }
+.field-row .field-time-check { font-size: 0.72rem; color: var(--text3); display: flex; align-items: center; gap: 0.3rem; flex-shrink: 0; }
+.field-row .field-time-check input { width: auto; }
+.add-field-btn {
+  width: 100%; padding: 0.7rem; background: transparent; border: 1px dashed var(--border-strong);
+  border-radius: var(--radius); color: var(--accent-soft-text); font-size: 0.9rem; font-weight: 600; cursor: pointer;
+  transition: all var(--transition);
+}
+.add-field-btn:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-soft-text); }
+.field-picker {
+  display: none; padding: 0.4rem; z-index: 2000;
+  background: var(--surface2); border: 1px solid var(--border-strong); border-radius: var(--radius);
+  max-height: 300px; overflow-y: auto; box-shadow: var(--shadow);
+}
+.field-picker button { width: 100%; justify-content: flex-start; margin-bottom: 0.25rem; }
+.field-picker button:last-child { margin-bottom: 0; }
+.dynamic-fields-wrap { position: relative; }
+.field-drag-handle { display: inline-flex; align-items: center; cursor: grab; color: var(--text3); padding: 0 0.1rem; }
+.field-drag-handle:hover { color: var(--text2); }
+.field-drag-handle:active { cursor: grabbing; }
+.field-row { transition: box-shadow var(--transition), opacity var(--transition); }
+.field-row.dragging { opacity: 0.35; }
+.field-row.drag-over { box-shadow: inset 0 3px 0 0 var(--accent); }
+.tbl { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.tbl-head, .tbl-row { display: grid; }
+.tbl-head { background: var(--surface3); }
+.tbl-row { border-top: 1px solid var(--border); }
+.tbl-hcell { display: flex; align-items: center; border-right: 1px solid var(--border); }
+.tbl-row .tbl-cell-input { border-right: 1px solid var(--border); }
+/* The box comes from the shared .input base; input--borderless removes the border and background. */
+.tbl .tbl-col-input, .tbl .tbl-cell-input {
+  width: 100%; min-width: 0; border-radius: 0; padding: 0.5rem 0.6rem; font-size: 0.82rem;
+}
+.tbl .tbl-col-input { font-weight: 600; }
+.tbl .tbl-col-input:focus, .tbl .tbl-cell-input:focus { background: var(--bg); box-shadow: inset 0 0 0 1px var(--accent); }
+.tbl-x {
+  border: none; background: transparent; color: var(--text3); cursor: pointer;
+  font-size: 0.7rem; width: 34px; align-self: stretch; opacity: 0.4;
+}
+.tbl-x:hover { color: var(--danger); opacity: 1; }
+.tbl-row:hover .tbl-x { opacity: 0.75; }
+.tbl-addcol { border: none; background: transparent; color: var(--text3); cursor: pointer; font-size: 0.85rem; width: 34px; }
+.tbl-addcol:hover { color: var(--text); }
+.tbl-addrow {
+  width: 100%; border: none; border-top: 1px solid var(--border); background: var(--surface2);
+  color: var(--accent-soft-text); font-size: 0.82rem; font-weight: 600; padding: 0.5rem; cursor: pointer;
+}
+.tbl-addrow:hover { background: var(--surface3); }
+.bip39-controls { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; }
+.bip39-controls-label { font-size: 0.82rem; color: var(--text2); }
+.bip39-controls .bip39-eye { background: none; border: none; color: var(--text3); cursor: pointer; font-size: 1rem; padding: 0.2rem; flex-shrink: 0; }
+.bip39-controls .bip39-eye:hover { color: var(--accent); }
+.bip39-status { margin-left: auto; font-size: 0.8rem; color: var(--text3); font-variant-numeric: tabular-nums; }
+.bip39-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem 0.6rem; }
+.bip39-cell { display: flex; align-items: center; gap: 0.4rem; }
+.bip39-num { width: 1.5rem; text-align: right; color: var(--text3); font-size: 0.78rem; font-variant-numeric: tabular-nums; }
+/* The box comes from the shared .input base. */
+.bip39-word-input {
+  flex: 1; min-width: 0; padding: 0.45rem 0.6rem; font-size: 0.85rem;
+}
+.view-table { border-collapse: collapse; width: 100%; }
+.view-table th, .view-table td { border: 1px solid var(--border); padding: 0.35rem 0.5rem; font-size: 0.82rem; text-align: left; }
+.view-table th { background: var(--surface3); }
+
+h1 { font-weight: 600; }
+/* The box (border, radius, color, outline, cursor, focus) comes from the shared .select base. */
+.select {
+  background-color: var(--surface2); padding: 0.5rem 0.7rem; padding-right: 2rem; font-size: 0.82rem;
+}
+
+/* App shell width: fits the viewport down to narrow widths (wide rows scroll inside
+   .main-content, no page-level h-scroll); above 1600px the content stops stretching,
+   capped at 1600px and centered. */
+#app-screen { padding: 0; min-height: 100vh; max-width: 1600px; margin-inline: auto; display: flex; flex-direction: column; }
+.app-header {
+  display: flex; align-items: center; gap: 1rem; flex-wrap: nowrap; margin: 0;
+  padding: 0.6rem 1rem; border-bottom: 1px solid var(--border);
+}
+.status-bar { display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; gap: 0.1rem; padding: 0.3rem 1rem; }
+.dirty-pill { font-size: 0.72rem; color: var(--warning); white-space: nowrap; }
+#file-indicator {
+  font-size: 0.72rem; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; max-width: 240px;
+}
+.header-search { flex: 1 1 auto; display: flex; justify-content: center; position: relative; }
+.app-header .search-box {
+  width: 100%; max-width: 520px; height: 40px; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: var(--radius); padding: 0 0.75rem;
+}
+.app-header .search-box:focus-within { border-color: var(--border-strong); }
+.app-header .search-box input { width: 100%; font-size: 0.9rem; }
+.header-actions { display: flex; flex: 0 0 auto; gap: 0.6rem; align-items: center; flex-wrap: nowrap; }
+.btn-icon-sq { width: 40px; height: 40px; padding: 0; }
+.advanced-search-panel {
+  position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+  width: min(520px, 90vw); background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius-md); padding: 1rem; z-index: 50; box-shadow: var(--shadow); text-align: left;
+}
+.adv-search-row { margin-bottom: 0.75rem; }
+.adv-search-row > label { display: block; font-size: 0.75rem; color: var(--text2); margin-bottom: 0.4rem; }
+.adv-checks label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; padding: 0.15rem 0; }
+.adv-date-row { display: flex; gap: 0.5rem; align-items: center; }
+/* The box comes from the shared .input / .select bases. */
+.adv-date-row input, .adv-date-row select {
+  flex: 1; background-color: var(--bg); padding: 0.45rem 0.5rem; font-size: 0.82rem;
+}
+.adv-date-row select { padding-right: 1.9rem; }
+
+.app-body { display: flex; flex: 1; min-height: 0; position: relative; }
+/* Minimum supported width is 1280px with the sidebar open: sidebar 236 + border 1 +
+   main padding 22.5 + the 1000px content floor = 1259.5px, which fits 1280 even with a
+   ~17px Windows scrollbar. Below 1280 the sidebar auto-collapses (folders.js). */
+.sidebar {
+  width: 236px; flex: 0 0 236px; border-right: 1px solid var(--border);
+  padding: 1rem; overflow-y: auto; overflow-x: hidden; background: var(--bg);
+}
+.sidebar.collapsed { width: 0; flex-basis: 0; padding: 0; border-right: none; overflow: visible; }
+.sidebar.collapsed > *:not(.sidebar-toggle) { display: none; }
+.sidebar-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; gap: 0.5rem; }
+.sidebar-header h3 { font-size: 1.15rem; font-weight: 600; }
+/* The box comes from the shared .input base; input--surface sets the --surface2 background. */
+.folder-search {
+  width: 100%; margin-bottom: 0.75rem; padding: 0.55rem 0.7rem; font-size: 0.85rem;
+}
+.folder-list { display: flex; flex-direction: column; gap: 0.2rem; }
+.folder-sidebar-item {
+  display: flex; align-items: center; gap: 0.5rem; padding: 0.55rem 0.6rem; border-radius: var(--radius);
+  cursor: pointer; color: var(--text2); font-size: 0.9rem;
+}
+.folder-sidebar-item:hover { background: var(--surface2); color: var(--text); }
+.folder-sidebar-item.active { background: var(--surface3); color: var(--text); }
+.folder-sidebar-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The batch "Move to folder" select would otherwise grow to the longest folder name and push
+   the whole batch bar sideways. Long names are ellipsized; the open list shows them in full. */
+#batch-move-select { width: 200px; max-width: 200px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.folder-chip { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-sidebar-count { color: var(--text3); font-size: 0.82rem; }
+.folder-sidebar-actions { display: none; gap: 0.15rem; }
+.folder-sidebar-item:hover .folder-sidebar-actions { display: flex; }
+.folder-entry-item .btn-icon { width: 24px; height: 24px; font-size: 0.7rem; }
+.folder-sidebar-actions .btn-icon { width: 22px; height: 22px; font-size: 0.65rem; }
+.folder-sidebar-actions .btn-icon.danger { color: var(--danger); }
+.empty-note { font-size: 0.82rem; color: var(--text3); }
+.folder-empty-note { font-size: 0.75rem; color: var(--text3); padding: 0.5rem 0.75rem; }
+.sidebar-toggle {
+  position: absolute; top: 50%; left: 224px; transform: translateY(-50%); /* centered on the 236px sidebar border */
+  width: 24px; height: 44px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface3); color: var(--text2); display: flex; align-items: center; justify-content: center;
+  z-index: 6; transition: left var(--transition);
+}
+.sidebar-toggle:hover { color: var(--text); }
+.sidebar.collapsed ~ .sidebar-toggle { left: 0; }
+
+/* Main: horizontal scroll container for the list when rows are wider than the space
+   (narrow viewport + open sidebar); no effect when everything fits. */
+.main-content { flex: 1; min-width: 0; padding: 1.25rem 0.75rem; display: flex; flex-direction: column; overflow-x: auto; }
+.main-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.main-head-left { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
+#page-title { font-size: 1.55rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.page-title-folder {
+  background: none; border: none; padding: 0;
+  font: inherit; color: var(--text); letter-spacing: inherit;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+  cursor: pointer; transition: color var(--transition);
+}
+.page-title-folder:hover, .page-title-folder:focus-visible { color: var(--accent-soft-text); }
+#entries-count { color: var(--text3); font-size: 0.85rem; }
+.main-head-right { display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; }
+
+.tags-filter-bar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: nowrap; margin-bottom: 1rem; flex-shrink: 0; }
+/* Many tags stay on a single row and scroll horizontally instead of wrapping. */
+.tags-filter-chips { display: flex; gap: 0.5rem; flex-wrap: nowrap; overflow-x: auto; min-width: 0; scrollbar-width: thin; scrollbar-color: var(--surface3) transparent; }
+.tag-search-input { width: 140px; flex-shrink: 0; background-color: var(--surface2); padding: 0.35rem 0.6rem; font-size: 0.8rem; }
+.tag-search-empty { font-size: 0.78rem; color: var(--text3); white-space: nowrap; }
+.view-settings-bar {
+  display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem;
+  flex-wrap: nowrap; flex-shrink: 0; overflow-x: auto;
+  scrollbar-width: thin; scrollbar-color: var(--surface3) transparent;
+}
+.view-settings-chips { display: flex; gap: 0.5rem; flex-wrap: nowrap; }
+.bar-sep { width: 1px; height: 18px; background: var(--border); flex-shrink: 0; }
+/* Chip base, shared by the tag filter, the view-settings toggle and the iOS folder bar.
+   Context classes only override padding, font-size and background. */
+.tag-chip, .view-setting-chip, .folder-chip {
+  padding: 0.3rem 0.75rem; border-radius: var(--radius-pill); font-size: 0.8rem; cursor: pointer;
+  background: transparent; border: 1px solid var(--border); color: var(--text2);
+  white-space: nowrap; flex-shrink: 0;
+}
+.tag-chip:hover, .view-setting-chip:hover, .folder-chip:hover { border-color: var(--border-strong); color: var(--text); }
+.tag-chip.active, .view-setting-chip.active, .folder-chip.active { background: var(--accent-soft); border-color: transparent; color: var(--accent-soft-text); }
+.view-setting-chip { padding: 0.25rem 0.65rem; font-size: 0.75rem; background: var(--surface2); }
+.folder-chip { padding: 0.35rem 0.8rem; background: var(--surface2); }
+
+.batch-bar {
+  display: flex; align-items: center; gap: 1rem; padding: 0.6rem 0.9rem; margin-bottom: 1rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+}
+.batch-bar.has-selection { border-color: var(--accent); }
+.select-all-label { display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--text); cursor: pointer; }
+.select-all-label input, .row-select { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+/* Enlarge the row checkbox's clickable area without changing its visual size. */
+.row-select { position: relative; }
+.row-select::before { content: ""; position: absolute; inset: -12px; }
+#batch-count { color: var(--text2); font-size: 0.82rem; }
+.batch-actions { margin-left: auto; display: flex; align-items: center; gap: 0.6rem; }
+
+.entries-list { display: flex; flex-direction: column; gap: 0.5rem; }
+
+.pagination-footer { display: flex; align-items: center; justify-content: center; gap: 1rem; margin-top: auto; padding-top: 1.25rem; padding-bottom: 0.5rem; flex-wrap: wrap; }
+.pagination-controls { display: flex; align-items: center; gap: 0.5rem; }
+#page-numbers { font-size: 0.85rem; color: var(--text2); }
+
+.app-footer { text-align: center; font-size: 0.7rem; color: var(--text3); padding: 0.25rem 0 0.5rem; }
+.app-footer a { color: var(--text3); text-decoration: underline; }
+.app-footer a:hover { color: var(--text2); }
+.login-box .app-footer { margin-top: 1rem; padding-bottom: 0; }
+
+.hosted-help {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  width: 1.2rem; height: 1.2rem; margin-right: 0.5rem; margin-bottom: 0.2rem; padding: 0; border-radius: 50%;
+  border: 1px solid var(--border-strong); background: none; color: var(--text3);
+  font-size: 0.75rem; font-weight: 600; line-height: 1; cursor: pointer;
+}
+.hosted-help:hover, .hosted-help:focus-visible { color: var(--accent); border-color: var(--accent); outline: none; }
+/* Popover sits in the top layer; JS places it under the ? button (help-tooltip.js). */
+.hosted-tip {
+  position: fixed; inset: auto; margin: 0; width: min(300px, calc(100vw - 16px));
+  background: var(--surface3); color: var(--text); border: 1px solid var(--border-strong);
+  border-radius: var(--radius); padding: 0.75rem; box-shadow: var(--shadow);
+  font-size: 0.78rem; line-height: 1.5; text-align: left;
+}
+.hosted-tip p { margin-bottom: 0.5rem; color: var(--text2); }
+.hosted-tip p b { color: var(--text); }
+.hosted-tip .btn { display: inline-block; margin-top: 0.25rem; text-decoration: none; }
+#pagination-info { color: var(--text3); font-size: 0.8rem; }
+/* The box comes from the shared .select base. */
+#page-size-select {
+  background-color: var(--surface2); padding: 0.4rem 0.5rem; padding-right: 1.9rem; font-size: 0.8rem;
+}
+
+.login-box .label-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.35rem; }
+.login-box .label-row label { margin-bottom: 0; }
+.char-counter { font-size: 0.75rem; color: var(--text3); font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.05em; }
+.counter-row { display: flex; justify-content: flex-end; margin-bottom: 0.25rem; }
+/* The box comes from the shared .input base. */
+.secret-key-input {
+  width: 100%; padding: 0.7rem 1rem; font-size: 0.95rem;
+  font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.08em;
+  text-transform: uppercase; text-align: center;
+}
+/* The box comes from the shared .input base. */
+.mp-input {
+  width: 100%; padding: 0.6rem 0.85rem; font-size: 0.95rem;
+}
+.modal-msg { font-size: 0.88rem; color: var(--text2); }
+.bar-label { font-size: 0.75rem; color: var(--text3); }
+.btn-group { display: flex; gap: 0.5rem; }
+.modal-footer-split { justify-content: space-between; }
+.assign-results { max-height: 220px; overflow-y: auto; margin-top: 0.5rem; }
+.entries-scroll { max-height: 200px; overflow-y: auto; }
+
+.hidden { display: none; }
+.btn-block { width: 100%; }
+.mr-auto { margin-right: auto; }
+.flex-1 { flex: 1; }
+.mb-035 { margin-bottom: 0.35rem; }
+.mb-05 { margin-bottom: 0.5rem; }
+.mb-1 { margin-bottom: 1rem; }
+.lh-16 { line-height: 1.6; }
+
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 3px; }

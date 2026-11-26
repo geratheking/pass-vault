@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<!-- CSP: the app is fully offline - no network, no external resources. connect-src none blocks fetch/XHR/WebSocket. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Offline Data Vault - Viewer</title>
+<!-- SHARED_STYLES -->
+<!-- IOS_STYLES -->
+</head>
+<body>
+
+<!-- ===== FILE PICKER SCREEN ===== -->
+<div class="screen active" id="file-screen">
+  <div class="login-box">
+    <div class="logo">🔐</div>
+    <h1>Offline Data Vault</h1>
+    <p class="subtitle viewer-tag">Viewer (read-only)</p>
+    <div class="drop-zone" id="drop-zone">
+      <div class="icon">📁</div>
+      <p>Drop a <b>.svault</b> file here<br>or tap to choose</p>
+      <input type="file" id="file-input" accept=".svault,application/octet-stream,application/json">
+    </div>
+    <div class="secret-error" id="file-error"></div>
+  </div>
+</div>
+
+<!-- ===== UNLOCK SCREEN ===== -->
+<div class="screen" id="unlock-screen">
+  <div class="login-box">
+    <div class="logo">🔐</div>
+    <h1>Offline Data Vault</h1>
+    <p class="subtitle viewer-tag">Viewer (read-only)</p>
+    <p class="subtitle">Enter your credentials to decrypt</p>
+    <div class="file-info" id="file-info"></div>
+    <div class="input-group">
+      <label>Master password</label>
+      <div class="password-field">
+        <input type="password" id="master-password" class="input" autocomplete="off">
+        <button data-action="pw-toggle" data-target="master-password" class="toggle-vis" type="button" tabindex="-1" title="Show / hide">👁</button>
+      </div>
+    </div>
+    <div class="input-group" id="secret-key-group" style="display:none">
+      <label>Secret key</label>
+      <div class="password-field">
+        <input data-input="secret-key" type="password" id="secret-key" class="input secret-key-input" placeholder="XXXX XXXX XXXX XXXX XXXX" autocomplete="off" spellcheck="false">
+        <button data-action="pw-toggle" data-target="secret-key" class="toggle-vis" type="button" tabindex="-1" title="Show / hide">👁</button>
+      </div>
+    </div>
+    <button id="unlock-btn" class="btn btn-primary btn-block" data-action="unlock">Unlock</button>
+    <div class="secret-error" id="login-error"></div>
+    <button class="btn btn-secondary btn-block" data-action="reset">📂 Different file</button>
+  </div>
+</div>
+
+<!-- ===== VAULT SCREEN ===== -->
+<div class="screen" id="vault-screen">
+  <div class="ios-header">
+    <div class="brand">🔐 Offline Data Vault</div>
+    <button class="btn btn-secondary btn-sm" data-action="reset" title="Close this file and return to the file picker">⏏ Exit</button>
+  </div>
+
+  <div class="ios-main">
+    <div class="header-search">
+      <div class="search-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+        <input data-input="search" id="search-input" class="input input--borderless" type="text" placeholder="Search">
+        <button data-action="adv-toggle" id="search-adv-toggle" class="btn-icon search-adv-toggle" type="button" title="Advanced search">☰</button>
+      </div>
+      <div id="advanced-search-panel" class="advanced-search-panel hidden">
+        <div class="adv-search-row">
+          <label>In fields:</label>
+          <div id="adv-fields-checks" class="adv-checks"></div>
+        </div>
+        <div class="adv-search-row">
+          <label>Date range:</label>
+          <div class="adv-date-row">
+            <select id="adv-date-mode" class="select"><option value="modified">Modified</option><option value="created">Created</option></select>
+            <input id="adv-date-from" class="input" type="date" placeholder="From">
+            <input id="adv-date-to" class="input" type="date" placeholder="To">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="main-head">
+      <div class="main-head-left">
+        <h1 id="page-title">All entries</h1>
+        <span id="entries-count" class="count"></span>
+      </div>
+      <div class="main-head-right">
+        <select data-change="sort" id="sort-select" class="select" title="Sort">
+          <option value="updatedAt:desc">Recently updated</option>
+          <option value="updatedAt:asc">Least recently updated</option>
+          <option value="createdAt:desc">Newest</option>
+          <option value="createdAt:asc">Oldest</option>
+          <option value="name:asc">Name A–Z</option>
+          <option value="name:desc">Name Z–A</option>
+        </select>
+      </div>
+    </div>
+
+    <div id="folder-bar" class="folder-bar">
+      <div id="folder-chips" class="folder-chips"></div>
+    </div>
+
+    <div id="tags-filter-bar" class="tags-filter-bar">
+      <div id="tags-filter-chips" class="tags-filter-chips"></div>
+      <button data-action="clear-tags" id="clear-tags-btn" class="btn btn-ghost btn-sm clear-tags-btn hidden" type="button">Clear</button>
+    </div>
+
+    <div class="view-settings-bar">
+      <label class="bar-label">Preview:</label>
+      <div id="view-settings-chips" class="view-settings-chips"></div>
+      <span class="bar-sep"></span>
+      <button data-action="date-mode" data-mode="created" id="date-mode-created" class="view-setting-chip" type="button">Created</button>
+      <button data-action="date-mode" data-mode="modified" id="date-mode-modified" class="view-setting-chip" type="button">Modified</button>
+    </div>
+
+    <div id="entries-list" class="entries-list"></div>
+
+    <div id="pagination-footer" class="pagination-footer">
+      <span id="pagination-info" class="count"></span>
+      <div class="pagination-controls">
+        <button data-action="page-prev" id="page-prev-btn" class="btn btn-secondary btn-sm" type="button">◀</button>
+        <span id="page-numbers"></span>
+        <button data-action="page-next" id="page-next-btn" class="btn btn-secondary btn-sm" type="button">▶</button>
+      </div>
+      <div class="page-size-selector">
+        <select data-change="page-size" id="page-size-select" class="select">
+          <option value="5">5</option>
+          <option value="10" selected>10</option>
+          <option value="50">50</option>
+          <option value="-1">All</option>
+        </select>
+      </div>
+    </div>
+    <footer class="app-footer">Offline Data Vault v{{APP_VERSION}} · <a href="{{REPO_URL}}" target="_blank" rel="noopener noreferrer">GitHub</a></footer>
+  </div>
+</div>
+
+<!-- ===== VIEW ENTRY MODAL ===== -->
+<div class="modal-overlay" id="view-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="view-title"></h2>
+      <button class="btn-icon" data-action="view-close">✕</button>
+    </div>
+    <div class="modal-body" id="view-body"></div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" data-action="view-close">Close</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toast-container"></div>
+
+</body>
+</html>

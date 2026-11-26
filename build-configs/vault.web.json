@@ -1,0 +1,17 @@
+{
+  "modules": {
+    "importExport": true,
+    "sessionManager": true,
+    "advancedSearch": true,
+    "filtering": true,
+    "sorting": true,
+    "folders": true,
+    "batchActions": true,
+    "viewSettings": true,
+    "iosExport": true
+  },
+  "features": {
+    "readonly": false,
+    "hosted": true
+  }
+}

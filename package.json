@@ -18,6 +18,7 @@
     "build:ios:prod":     "node build.js ios.prod",
     "build:ios:dev":      "node build.js ios.dev",
     "build:ios:web":      "node build.js ios.web",
+    "build:web":          "node build.js vault.web && node build.js ios.web",
     "dev:vault":          "node build.js vault.dev --watch",
     "dev:vault:demo":     "node build.js vault.dev --seed --watch",
     "dev:ios":            "node build.js ios.dev --watch",

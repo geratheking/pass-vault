@@ -71,7 +71,19 @@
       <div id="advanced-search-panel" class="advanced-search-panel hidden">
         <div class="adv-search-row">
           <label>In fields:</label>
-          <div id="adv-fields-checks" class="adv-checks"></div>
+          <div class="adv-fields">
+            <div class="adv-fields-col">
+              <input data-input="adv-field-search" id="adv-field-search" class="input adv-field-search" type="text" placeholder="Filter fields…" autocomplete="off">
+              <div id="adv-fields-checks" class="adv-checks"></div>
+            </div>
+            <div class="adv-fields-col">
+              <div class="adv-fields-head">
+                <span>Search only in<span id="adv-fields-selected-count"></span></span>
+                <button data-action="adv-fields-clear" id="adv-fields-clear" class="btn btn-ghost btn-sm hidden" type="button">Clear</button>
+              </div>
+              <div id="adv-fields-selected" class="adv-checks"></div>
+            </div>
+          </div>
         </div>
         <div class="adv-search-row">
           <label>Date range:</label>
@@ -95,8 +107,8 @@
           <option value="updatedAt:asc">Least recently updated</option>
           <option value="createdAt:desc">Newest</option>
           <option value="createdAt:asc">Oldest</option>
-          <option value="name:asc">Name A–Z</option>
-          <option value="name:desc">Name Z–A</option>
+          <option value="name:asc">Name A-Z</option>
+          <option value="name:desc">Name Z-A</option>
         </select>
       </div>
     </div>

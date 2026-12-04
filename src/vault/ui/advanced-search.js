@@ -1,36 +1,74 @@
-import { escHtml, escAttr } from '../../shared/utils.js';
+import { advFieldListsHtml } from '../../shared/view-model/adv-fields.js';
 import { STATE } from '../state.js';
 import { getAllNonEncryptedFieldLabels } from '../core/filter.js';
 import { renderHome } from '../actions/filter-sync.js';
 
+let fieldQuery = '';
+
 function renderAdvancedSearchFields() {
-  const container = document.getElementById('adv-fields-checks');
-  if (!container) return;
-  const labels = getAllNonEncryptedFieldLabels(); // [{key, label}]; key is case-normalized
-  container.innerHTML = labels.map(({ key, label }) => {
-    const checked = STATE.advancedSearch.inFields.includes(key);
-    return `<label><input type="checkbox" value="${escAttr(key)}" ${checked ? 'checked' : ''}
-      data-change="adv-field" data-label="${escAttr(key)}">${escHtml(label)}</label>`;
-  }).join('');
+  const available = document.getElementById('adv-fields-checks');
+  const selected = document.getElementById('adv-fields-selected');
+  if (!available || !selected) return;
+  const html = advFieldListsHtml(getAllNonEncryptedFieldLabels(), STATE.advancedSearch.inFields, fieldQuery);
+  available.innerHTML = html.available;
+  selected.innerHTML = html.selected;
+  document.getElementById('adv-fields-selected-count').textContent = html.selectedCount ? ` (${html.selectedCount})` : '';
+  document.getElementById('adv-fields-clear').classList.toggle('hidden', !html.selectedCount);
+}
+
+function setAdvFieldSearch(value) {
+  fieldQuery = value;
+  renderAdvancedSearchFields();
+}
+
+function applyAdvFields() {
+  STATE.pagination.page = 1;
+  renderAdvancedSearchFields();
+  renderHome();
 }
 
 function toggleAdvField(label) {
   const idx = STATE.advancedSearch.inFields.indexOf(label);
   if (idx >= 0) STATE.advancedSearch.inFields.splice(idx, 1);
   else STATE.advancedSearch.inFields.push(label);
-  STATE.pagination.page = 1;
-  renderHome();
+  applyAdvFields();
+}
+
+function clearAdvFields() {
+  STATE.advancedSearch.inFields.length = 0;
+  applyAdvFields();
+}
+
+// Clicks in the search box keep the panel open: it refines that same search.
+function onOutsideMousedown(e) {
+  if (!e.target.closest('.header-search')) closeAdvancedSearch();
+}
+
+function onEscape(e) {
+  if (e.key === 'Escape') closeAdvancedSearch();
+}
+
+function openAdvancedSearch() {
+  document.getElementById('advanced-search-panel').style.display = 'block';
+  fieldQuery = '';
+  document.getElementById('adv-field-search').value = '';
+  renderAdvancedSearchFields();
+  syncAdvSearchUI();
+  document.addEventListener('mousedown', onOutsideMousedown);
+  document.addEventListener('keydown', onEscape);
+}
+
+function closeAdvancedSearch() {
+  const panel = document.getElementById('advanced-search-panel');
+  if (panel) panel.style.display = 'none';
+  document.removeEventListener('mousedown', onOutsideMousedown);
+  document.removeEventListener('keydown', onEscape);
 }
 
 function toggleAdvancedSearch() {
   const panel = document.getElementById('advanced-search-panel');
-  if (panel.style.display === 'none' || !panel.style.display) {
-    panel.style.display = 'block';
-    renderAdvancedSearchFields();
-    syncAdvSearchUI();
-  } else {
-    panel.style.display = 'none';
-  }
+  if (panel.style.display === 'block') closeAdvancedSearch();
+  else openAdvancedSearch();
 }
 
 function syncAdvSearchUI() {
@@ -53,4 +91,4 @@ function onAdvSearchChange() {
   renderHome();
 }
 
-export { renderAdvancedSearchFields, toggleAdvField, toggleAdvancedSearch, syncAdvSearchUI, onAdvSearchChange };
+export { renderAdvancedSearchFields, toggleAdvField, setAdvFieldSearch, clearAdvFields, toggleAdvancedSearch, syncAdvSearchUI, onAdvSearchChange };

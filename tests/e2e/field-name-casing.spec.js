@@ -50,7 +50,7 @@ test('field names compare case-insensitively: one option in advanced search; bot
   await expect(checks.filter({ hasText: /^api key$/i })).toHaveCount(1);
 
   // Select the single "login" option - it must cover BOTH casings.
-  await checks.filter({ hasText: /login/i }).locator('input').check();
+  await checks.filter({ hasText: /login/i }).locator('input').click();
 
   const card = (name) => page.locator('.entry-card', { hasText: name });
   await page.locator('#search-input').fill('alpha-login-val');
@@ -63,7 +63,7 @@ test('field names compare case-insensitively: one option in advanced search; bot
   await expect(card('Alpha')).toHaveCount(0);
 
   // Same for the api-key pair: one option, both casings match.
-  await checks.filter({ hasText: /^api key$/i }).locator('input').check();
+  await checks.filter({ hasText: /^api key$/i }).locator('input').click();
   await page.locator('#search-input').fill('alpha-api-1');
   await expect(card('Alpha')).toBeVisible();
   await expect(card('Beta')).toHaveCount(0);

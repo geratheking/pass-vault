@@ -10,6 +10,61 @@ export async function stubFsApi(page) {
   });
 }
 
+// Fake File System Access API: Playwright can't drive the native Save dialog, so this replaces
+// window.showSaveFilePicker with handles that write into `disk` (a Map owned by the test, shared by
+// every tab in the context - like a real disk). Per page: __fsHold()/__fsOpen() keep a write stuck
+// in close() (slow USB stick / network share), __fsFail = 'NotAllowedError' makes writes fail,
+// __fsCorrupt = true stores the write one character short (a write that didn't land intact).
+// Each write stamps the file's lastModified; a test that edits `disk` directly should call
+// touchFakeFile() so the app can see the change.
+const fakeMtimes = new WeakMap();
+
+export function touchFakeFile(disk, name) {
+  const mtimes = fakeMtimes.get(disk);
+  mtimes.set(name, Math.max(Date.now(), (mtimes.get(name) || 0) + 1));
+}
+
+export async function installFakeFs(context, disk) {
+  fakeMtimes.set(disk, new Map());
+  await context.exposeBinding('__fsWrite', (_src, name, data) => { disk.set(name, data); touchFakeFile(disk, name); });
+  await context.exposeBinding('__fsRead', (_src, name) => (disk.has(name)
+    ? { data: disk.get(name), mtime: fakeMtimes.get(disk).get(name) || 0 }
+    : null));
+  await context.addInitScript(() => {
+    window.__fsStarted = 0;
+    window.__fsDone = 0;
+    window.__fsGate = null;
+    window.__fsFail = null;
+    window.__fsCorrupt = false;
+    window.__fsHold = () => { window.__fsGate = new Promise(r => { window.__fsRelease = r; }); };
+    window.__fsOpen = () => { const r = window.__fsRelease; window.__fsGate = null; if (r) r(); };
+    const makeHandle = (name) => ({
+      kind: 'file',
+      name,
+      async getFile() {
+        const f = await window.__fsRead(name);
+        return new File([f ? f.data : ''], name, { type: 'text/html', lastModified: f ? f.mtime : 0 });
+      },
+      async createWritable() {
+        window.__fsStarted++;
+        let buf = '';
+        return {
+          async write(chunk) { buf += typeof chunk === 'string' ? chunk : await new Blob([chunk]).text(); },
+          async close() {
+            if (window.__fsGate) await window.__fsGate;
+            if (window.__fsFail) { const e = new Error('fake fs failure'); e.name = window.__fsFail; throw e; }
+            await window.__fsWrite(name, window.__fsCorrupt ? buf.slice(0, -1) : buf);
+            window.__fsDone++;
+          },
+          async abort() {},
+        };
+      },
+    });
+    window.__pickName = 'my-vault.html';
+    window.showSaveFilePicker = async () => makeHandle(window.__pickName);
+  });
+}
+
 export async function readDownload(download) {
   const p = await download.path();
   return fs.readFileSync(p, 'utf8');
@@ -41,6 +96,28 @@ export async function createVault(page, password = 'test-password-123') {
   await page.locator('#first-save-modal [data-action="first-save-close"]').first().click();
   await expect(page.locator('#app-screen')).toBeVisible();
   return { password, secret, emptyHtml };
+}
+
+// Create a vault whose first save goes through the (fake) Save-As picker, so the tab is linked
+// to a file. Needs installFakeFs. Returns { password, secret }.
+export async function createLinkedVault(page, password = 'test-password-123') {
+  await page.locator('#master-password').fill(password);
+  await page.locator('#confirm-password').fill(password);
+  await page.locator('[data-action="create-vault"]').click();
+  const secret = (await page.locator('#new-secret-display').textContent()).trim();
+  await page.locator('#secret-saved-check').check();
+  await page.locator('#secret-continue-btn').click();
+  await expect(page.locator('#first-save-title')).toContainText('saved');
+  await page.locator('#first-save-modal [data-action="first-save-close"]').first().click();
+  return { password, secret };
+}
+
+// Log in to an opened vault file.
+export async function login(page, { password, secret }) {
+  await page.locator('#master-password').fill(password);
+  await page.locator('#secret-key').fill(secret);
+  await page.locator('[data-action="login"]').click();
+  await expect(page.locator('#app-screen')).toBeVisible();
 }
 
 // Save the current vault to disk (Blob fallback) and return the saved HTML.

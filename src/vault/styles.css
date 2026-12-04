@@ -67,6 +67,7 @@ select option { background-color: var(--surface2); color: var(--text); }
 .login-box .logo { font-size: 3rem; margin-bottom: 0.5rem; }
 .login-box h1 { font-size: 1.5rem; margin-bottom: 0.25rem; }
 .login-box .subtitle { color: var(--text2); font-size: 0.85rem; margin-bottom: 2rem; text-align: left }
+.login-box .subtitle.login-damaged { color: var(--danger); }
 .login-box .input-group { margin-bottom: 1rem; text-align: left; }
 .login-box label { display: block; font-size: 0.8rem; color: var(--text2); margin-bottom: 0.35rem; }
 /* The box (background, border, radius, color, outline, focus) comes from the shared .input base. */
@@ -95,6 +96,7 @@ select option { background-color: var(--surface2); color: var(--text); }
 .secret-error { font-size: 0.78rem; color: var(--danger); margin-top: 0.35rem; min-height: 1.2em; }
 /* Inline length-limit error under an entry-modal field; hidden until the value is over the cap. */
 .field-length-error { font-size: 0.78rem; color: var(--danger); margin-top: 0.35rem; }
+.entry-folder-note { font-size: 0.78rem; color: var(--text3); margin-top: 0.35rem; }
 
 .btn {
   padding: 0.6rem 1.2rem; border: 1px solid transparent; border-radius: var(--radius);
@@ -106,6 +108,7 @@ select option { background-color: var(--surface2); color: var(--text); }
 .btn-primary:disabled { background: var(--surface3); border-color: var(--border); color: var(--text3); cursor: default; }
 .btn-secondary { background: var(--surface3); color: var(--text); border-color: var(--border); }
 .btn-secondary:hover { background: #2a2a2a; border-color: var(--border-strong); }
+.btn-secondary:disabled { background: var(--surface3); border-color: var(--border); color: var(--text3); cursor: default; }
 .btn-danger { background: var(--danger2); color: #fff; border-color: var(--danger2); }
 .btn-danger:hover { background: #ef4444; border-color: #ef4444; }
 .btn-danger:disabled { background: var(--surface3); color: var(--text3); border-color: var(--border); cursor: default; }
@@ -144,20 +147,20 @@ select option { background-color: var(--surface2); color: var(--text); }
 }
 .toolbar .count { font-size: 0.8rem; color: var(--text3); }
 
-/* Static columns (check/name/tags/actions) keep a constant width; preview columns are the only
+/* Static columns (check/name/folder/tags/actions) keep a constant width; preview columns are the only
    flexible ones (minmax(150px, 1fr)). The spacer track is always in the DOM: it absorbs free space
    when no preview is selected, and is 0 wide otherwise. */
 .entries-head, .entry-row {
   display: grid;
-  grid-template-columns: 28px 300px 1fr 150px 110px;
+  grid-template-columns: 28px 260px 1fr 120px 140px 110px;
   column-gap: 0.75rem;
   align-items: center;
 }
 .entries-head.cols-1, .entry-row.cols-1 {
-  grid-template-columns: 28px 300px minmax(150px, 1fr) 0 150px 110px;
+  grid-template-columns: 28px 260px minmax(120px, 1fr) 0 120px 140px 110px;
 }
 .entries-head.cols-2, .entry-row.cols-2 {
-  grid-template-columns: 28px 300px minmax(150px, 1fr) minmax(150px, 1fr) 0 150px 110px;
+  grid-template-columns: 28px 260px minmax(120px, 1fr) minmax(120px, 1fr) 0 120px 140px 110px;
 }
 
 /* One width floor for the whole main column (bars + table): rows keep their designed width
@@ -195,6 +198,14 @@ select option { background-color: var(--surface2); color: var(--text); }
 @keyframes col-flash { from { background-color: rgba(15, 98, 254, 0.35); } to { background-color: transparent; } }
 .col-flash { animation: col-flash 1s ease-out; border-radius: var(--radius-sm); }
 .entry-row .tags-cell { display: flex; align-items: center; gap: 0.35rem; cursor: default; }
+.entry-row .folder-cell { display: flex; align-items: center; min-width: 0; }
+.entry-folder-chip {
+  max-width: 100%; padding: 0.15rem 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: none; color: var(--text2); font: inherit; font-size: 0.8rem; cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: color var(--transition), border-color var(--transition);
+}
+.entry-folder-chip:hover, .entry-folder-chip:focus-visible { color: var(--accent-soft-text); border-color: var(--accent); }
 /* Entry tags and the "+N" tooltip, shared by the vault row (.entry-row) and the iOS card
    (.entry-card); one definition so the two sheets can't drift apart. */
 .entry-row .tag, .entry-card .tag {
@@ -231,7 +242,9 @@ select option { background-color: var(--surface2); color: var(--text); }
 .modal-overlay.active { display: flex; }
 /* MP confirm and change-MP must stack above the modal that opened them (e.g. Settings);
    with the same z-index, DOM order would win. */
-#mp-modal, #change-mp-modal, #discard-modal { z-index: 1100; }
+#mp-modal, #change-mp-modal, #discard-modal, #confirm-modal { z-index: 1100; }
+/* While a lock waits for a running save to finish, nothing decrypted stays on screen. */
+body.vault-locking #app-screen, body.vault-locking .modal-overlay { visibility: hidden !important; }
 .search-adv-toggle.active { color: var(--accent); position: relative; }
 .search-adv-toggle.active::after {
   content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px;
@@ -256,6 +269,10 @@ select option { background-color: var(--surface2); color: var(--text); }
 .modal-lg { --modal-max-width: 440px; }
 .modal-xl { --modal-max-width: 460px; }
 .modal-2xl { --modal-max-width: 500px; }
+/* A confirm with more than two choices gets room for one row of buttons. */
+.modal:has(#confirm-footer > .btn:nth-child(3)) { --modal-max-width: 580px; }
+#confirm-footer { flex-wrap: wrap; }
+#confirm-footer .btn { white-space: nowrap; }
 .modal-body label { color: var(--text2); }
 @keyframes modalIn { from { opacity: 0; transform: scale(0.95) translateY(10px); } to { opacity: 1; transform: none; } }
 .modal-header {
@@ -330,7 +347,9 @@ select option { background-color: var(--surface2); color: var(--text); }
   border-radius: 0 99px 99px 0;
 }
 
-.toast-container { position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 2000; display: flex; flex-direction: column; gap: 0.5rem; }
+/* Toasts never block what's under them (e.g. a dialog's Save button); only their links are clickable. */
+.toast-container { position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 2000; display: flex; flex-direction: column; gap: 0.5rem; pointer-events: none; }
+.toast-container a { pointer-events: auto; }
 .toast {
   background: var(--surface2); border: 1px solid var(--border); border-radius: var(--radius);
   padding: 0.7rem 1rem; font-size: 0.82rem; color: var(--text);
@@ -387,7 +406,7 @@ select option { background-color: var(--surface2); color: var(--text); }
   position: fixed; z-index: 2000; max-width: 260px;
   background: var(--surface3); color: var(--text); border: 1px solid var(--border-strong);
   border-radius: var(--radius); padding: 0.5rem 0.7rem;
-  font-size: 0.75rem; line-height: 1.5; text-align: left;
+  font-size: 0.75rem; line-height: 1.5; text-align: left; white-space: pre-line;
   box-shadow: var(--shadow);
   opacity: 0; visibility: hidden; transition: opacity 0.12s ease;
   pointer-events: none;
@@ -403,6 +422,7 @@ select option { background-color: var(--surface2); color: var(--text); }
   background: rgba(241, 194, 27, 0.08); border: 1px solid rgba(241, 194, 27, 0.35);
   border-radius: var(--radius); padding: 0.5rem 0.7rem; margin: 0.25rem 0 0.5rem;
 }
+.settings-hint { font-size: 0.78rem; color: var(--text2); line-height: 1.5; margin: 0.25rem 0 0.5rem; }
 
 @media (min-width: 768px) {
   #view-modal { justify-content: flex-end; padding: 0; background: rgba(0,0,0,0.35); }
@@ -529,6 +549,12 @@ h1 { font-weight: 600; }
 }
 .status-bar { display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; gap: 0.1rem; padding: 0.3rem 1rem; }
 .dirty-pill { font-size: 0.72rem; color: var(--warning); white-space: nowrap; }
+.saved-note { font-size: 0.72rem; color: var(--text3); white-space: nowrap; }
+.file-indicator-row { display: flex; align-items: center; gap: 0.35rem; }
+.status-action {
+  background: none; border: none; padding: 0; font: inherit; font-size: 0.72rem;
+  color: var(--warning); text-decoration: underline; cursor: pointer; white-space: nowrap;
+}
 #file-indicator {
   font-size: 0.72rem; font-weight: 500; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; max-width: 240px;
 }
@@ -543,12 +569,26 @@ h1 { font-weight: 600; }
 .btn-icon-sq { width: 40px; height: 40px; padding: 0; }
 .advanced-search-panel {
   position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%);
-  width: min(520px, 90vw); background: var(--surface2); border: 1px solid var(--border);
+  width: min(640px, 90vw); background: var(--surface2); border: 1px solid var(--border);
   border-radius: var(--radius-md); padding: 1rem; z-index: 50; box-shadow: var(--shadow); text-align: left;
 }
 .adv-search-row { margin-bottom: 0.75rem; }
 .adv-search-row > label { display: block; font-size: 0.75rem; color: var(--text2); margin-bottom: 0.4rem; }
-.adv-checks label { display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; padding: 0.15rem 0; }
+.adv-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+@media (max-width: 560px) { .adv-fields { grid-template-columns: 1fr; } }
+.adv-fields-col { min-width: 0; display: flex; flex-direction: column; gap: 0.4rem; }
+.adv-field-search { background-color: var(--bg); padding: 0.4rem 0.6rem; font-size: 0.82rem; }
+.adv-fields-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  min-height: 31px; font-size: 0.75rem; color: var(--text3);
+}
+.adv-fields-head .btn { padding: 0.15rem 0.4rem; font-size: 0.75rem; }
+/* 15 rows fit; longer lists scroll. */
+.adv-checks { --adv-row: 1.6rem; max-height: calc(var(--adv-row) * 15); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--surface3) transparent; }
+.adv-checks label { display: flex; align-items: center; gap: 0.4rem; height: var(--adv-row); font-size: 0.85rem; cursor: pointer; }
+.adv-checks label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#adv-fields-selected { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 0.5rem; min-height: var(--adv-row); }
+.adv-fields-empty { font-size: 0.78rem; color: var(--text3); padding: 0.35rem 0; }
 .adv-date-row { display: flex; gap: 0.5rem; align-items: center; }
 /* The box comes from the shared .input / .select bases. */
 .adv-date-row input, .adv-date-row select {
@@ -607,28 +647,35 @@ h1 { font-weight: 600; }
 .main-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
 .main-head-left { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
 #page-title { font-size: 1.55rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.page-title-folder {
+.page-title-back {
   background: none; border: none; padding: 0;
-  font: inherit; color: var(--text); letter-spacing: inherit;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+  font: inherit; color: var(--text3); letter-spacing: inherit;
   cursor: pointer; transition: color var(--transition);
 }
-.page-title-folder:hover, .page-title-folder:focus-visible { color: var(--accent-soft-text); }
+.page-title-back:hover, .page-title-back:focus-visible { color: var(--accent-soft-text); }
+.page-title-sep { margin: 0 0.4rem; color: var(--text3); }
+.page-title-folder { color: var(--text); }
 #entries-count { color: var(--text3); font-size: 0.85rem; }
 .main-head-right { display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; }
 
-.tags-filter-bar { display: flex; align-items: center; gap: 0.5rem; flex-wrap: nowrap; margin-bottom: 1rem; flex-shrink: 0; }
-/* Many tags stay on a single row and scroll horizontally instead of wrapping. */
-.tags-filter-chips { display: flex; gap: 0.5rem; flex-wrap: nowrap; overflow-x: auto; min-width: 0; scrollbar-width: thin; scrollbar-color: var(--surface3) transparent; }
-.tag-search-input { width: 140px; flex-shrink: 0; background-color: var(--surface2); padding: 0.35rem 0.6rem; font-size: 0.8rem; }
-.tag-search-empty { font-size: 0.78rem; color: var(--text3); white-space: nowrap; }
-.view-settings-bar {
-  display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem;
-  flex-wrap: nowrap; flex-shrink: 0; overflow-x: auto;
+/* Baseline alignment keeps labels and controls level with the chips when a scrollbar adds height under them. */
+.tags-filter-bar, .view-settings-bar { display: flex; align-items: baseline; gap: 0.5rem; flex-wrap: nowrap; margin-bottom: 1rem; flex-shrink: 0; }
+.bar-label { flex-shrink: 0; }
+/* Many chips stay on a single row and scroll horizontally; the controls after them stay pinned right. */
+.tags-filter-chips, .view-settings-chips {
+  display: flex; gap: 0.5rem; flex-wrap: nowrap; flex: 1 1 auto; min-width: 0; overflow-x: auto;
   scrollbar-width: thin; scrollbar-color: var(--surface3) transparent;
 }
-.view-settings-chips { display: flex; gap: 0.5rem; flex-wrap: nowrap; }
-.bar-sep { width: 1px; height: 18px; background: var(--border); flex-shrink: 0; }
+/* The tag filter and the date buttons share one width, so the dividers before them line up. */
+.tags-filter-bar, .view-settings-bar { --bar-end-width: 170px; }
+.bar-end { display: flex; gap: 0.5rem; width: var(--bar-end-width); flex-shrink: 0; }
+.bar-end .view-setting-chip { flex: 1; }
+.tag-search-input { width: var(--bar-end-width); flex-shrink: 0; background-color: var(--surface2); padding: 0.35rem 0.6rem; font-size: 0.8rem; }
+.clear-tags-btn { flex-shrink: 0; white-space: nowrap; }
+.tag-search-empty { font-size: 0.78rem; color: var(--text3); white-space: nowrap; }
+.bar-sep { width: 1px; height: 18px; line-height: 18px; font-size: 0.75rem; background: var(--border); flex-shrink: 0; }
+/* Zero-width text gives the divider a baseline, so it lines up with the chips. */
+.bar-sep::before { content: "\200b"; }
 /* Chip base, shared by the tag filter, the view-settings toggle and the iOS folder bar.
    Context classes only override padding, font-size and background. */
 .tag-chip, .view-setting-chip, .folder-chip {
@@ -721,3 +768,7 @@ h1 { font-weight: 600; }
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--surface3); border-radius: 3px; }
+
+.label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; }
+.label-row label { margin-bottom: 0; }
+.char-counter.over { color: var(--danger); }

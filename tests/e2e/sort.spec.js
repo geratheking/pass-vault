@@ -27,7 +27,7 @@ test('sorting: name asc/desc (case-insensitive), createdAt, updatedAt + persists
   // Default: recently updated first.
   await expect(names).toHaveText(['charlie', 'Alice', 'Bravo']);
 
-  // Name A–Z: case-insensitive ("charlie" sorts after "Bravo", not before "Alice").
+  // Name A-Z: case-insensitive ("charlie" sorts after "Bravo", not before "Alice").
   await sort.selectOption('name:asc');
   await expect(names).toHaveText(['Alice', 'Bravo', 'charlie']);
 

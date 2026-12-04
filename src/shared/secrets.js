@@ -29,7 +29,7 @@ function validateSecret(raw) {
       return {
         valid: false,
         reason: 'char',
-        error: `Character "${ch}" not allowed. Allowed: A–Z (no I, O) and digits 2–9`,
+        error: `Character "${ch}" not allowed. Allowed: A-Z (no I, O) and digits 2-9`,
         normalized,
         formatted: ''
       };

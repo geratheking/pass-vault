@@ -1,5 +1,6 @@
 import { STATE } from '../state.js';
-import { getFieldIcon, getFieldLabel, fieldHasValue, entryNameError, fieldLabelError, fieldValueError, isValidDateValue } from '../core/fields.js';
+import { getFieldIcon, getFieldLabel, fieldHasValue, entryNameError, fieldLabelError, fieldValueError, isValidDateValue, ENTRY_NAME_MAX, VALUE_LIMITS } from '../core/fields.js';
+import { setCharCounter } from './char-counter.js';
 import { renderFieldValue } from './field-editors/index.js';
 import { updateFieldPlaceholder } from './field-editors/shared.js';
 import { applyEntryModalTabOrder } from './tab-order.js';
@@ -16,6 +17,8 @@ function updateSaveButtonState() {
   const nameErr = entryNameError(name);
   const nameErrEl = document.getElementById('entry-name-error');
   if (nameErrEl) { nameErrEl.textContent = nameErr; nameErrEl.classList.toggle('hidden', !nameErr); }
+  const nameCounter = document.getElementById('entry-name-counter');
+  if (nameCounter) setCharCounter(nameCounter, name.trim().length, ENTRY_NAME_MAX);
 
   const valuesOk = STATE.currentFields.length > 0 && STATE.currentFields.every(fieldHasValue);
   const namesOk = STATE.currentFields.every(f => (f.label || '').trim().length > 0);
@@ -28,6 +31,11 @@ function updateSaveButtonState() {
     const rowEl = document.querySelector(`.field-row[data-field-id="${CSS.escape(f.id)}"]`);
     const errEl = rowEl?.querySelector('.field-length-error');
     if (errEl) { errEl.textContent = err; errEl.classList.toggle('hidden', !err); }
+    const limit = VALUE_LIMITS[f.type];
+    if (limit) {
+      const counterEl = rowEl?.querySelector('.field-value-counter');
+      if (counterEl) setCharCounter(counterEl, String(f.value || '').length, limit);
+    }
   }
 
   // Save stays clickable: a click on an incomplete entry explains what is missing (toast) and
@@ -106,6 +114,12 @@ function renderFieldRow(field) {
   const spacer = document.createElement('span');
   spacer.className = 'field-head-spacer';
   head.appendChild(spacer);
+
+  if (VALUE_LIMITS[field.type]) {
+    const counter = document.createElement('span');
+    counter.className = 'char-counter field-value-counter';
+    head.appendChild(counter);
+  }
 
   // ✕ instead of 🗑: the trash emoji is almost invisible at this size.
   const delBtn = document.createElement('button');

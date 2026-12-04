@@ -24,7 +24,7 @@ function renderPagination(filteredCount) {
     const start = (page - 1) * pageSize + 1;
     const end = Math.min(page * pageSize, filteredCount);
     info.textContent = filteredCount
-      ? `Showing ${start}–${end} of ${filteredCount}`
+      ? `Showing ${start}-${end} of ${filteredCount}`
       : 'No entries';
     prevBtn.disabled = page <= 1;
     nextBtn.disabled = page >= totalPages;

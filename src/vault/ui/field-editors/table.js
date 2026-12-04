@@ -1,4 +1,4 @@
-import { createEyeToggle } from './shared.js';
+import { createEyeToggle, warnOnMultilinePaste } from './shared.js';
 
 /* Table editor: grid of rows and columns with per-cell masking. The 👁 eye sits in the row head. */
 
@@ -67,6 +67,7 @@ function renderTableEditor(field, ctx) {
         cell.className = 'input input--borderless tbl-cell-input';
         cell.value = row_[ci] || '';
         cell.addEventListener('input', (e) => { field.rows[ri][ci] = e.target.value; api.onValueChange(); });
+        warnOnMultilinePaste(cell);
         tr.appendChild(cell);
       });
       const rm = document.createElement('button');

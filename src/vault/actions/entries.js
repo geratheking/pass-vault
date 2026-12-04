@@ -11,10 +11,21 @@ import { renderFieldRow, clearDynamicFields, collectFields, updateSaveButtonStat
 import { closeFieldPicker } from '../ui/field-picker.js';
 import { applyEntryModalTabOrder, clearEntryModalTabOrder } from '../ui/tab-order.js';
 import { updateFieldPlaceholder } from '../ui/field-editors/shared.js';
+import { moveEntriesToFolder } from '../core/folder-membership.js';
 
 // Bumped on every open/close. A late save only closes the modal if it is still the same session,
 // so it can't wipe a newer draft opened while the save was still writing.
 let entryModalSession = 0;
+
+// "Add new Entry" pressed inside a folder: the new entry goes into that folder on save.
+let newEntryFolderId = null;
+
+function showEntryFolderNote(folder) {
+  const note = document.getElementById('entry-folder-note');
+  if (!note) return;
+  note.textContent = folder ? `📁 Will be added to the folder “${folder.name}”` : '';
+  note.classList.toggle('hidden', !folder);
+}
 
 async function openEntryModal(id = null) {
   entryModalSession++;
@@ -25,6 +36,10 @@ async function openEntryModal(id = null) {
   document.getElementById('entry-id').value = id || '';
   document.getElementById('entry-name').value = '';
   clearDynamicFields();
+  const folder = (!id && FEATURE_FOLDERS && STATE.activeFolderFilter)
+    ? (STATE.folders || []).find(f => f.id === STATE.activeFolderFilter) : null;
+  newEntryFolderId = folder ? folder.id : null;
+  showEntryFolderNote(folder);
 
   if (id) {
     const e = await getEntryById(id);
@@ -63,7 +78,10 @@ async function openEntryModal(id = null) {
   updateSaveButtonState();
   applyEntryModalTabOrder();
   draftSnapshot = currentDraft();
-  setTimeout(() => nameInput.focus(), 100);
+  // Don't steal focus from a field already clicked within the delay.
+  setTimeout(() => {
+    if (!document.getElementById('entry-modal').contains(document.activeElement)) nameInput.focus();
+  }, 100);
 }
 
 // The draft as the user sees it (name, fields with values, tags, a half-typed tag).
@@ -77,6 +95,12 @@ function currentDraft() {
     t: STATE.currentTags,
     p: document.getElementById('tags-input')?.value || '',
   });
+}
+
+// The entry dialog is open with typed changes that aren't saved yet (used by beforeunload).
+function hasUnsavedDraft() {
+  return draftSnapshot !== null && document.getElementById('entry-modal').classList.contains('active')
+    && currentDraft() !== draftSnapshot;
 }
 
 // Cancel / ✕: close at once when nothing changed, otherwise ask first.
@@ -103,6 +127,8 @@ function confirmDiscardChanges() {
 function closeEntryModal() {
   entryModalSession++;
   draftSnapshot = null;
+  newEntryFolderId = null;
+  showEntryFolderNote(null);
   closeDiscardModal();
   document.getElementById('entry-modal').classList.remove('active');
   clearEntryModalTabOrder();
@@ -198,6 +224,7 @@ async function saveEntry() {
   // Run the read-modify-write under the vault lock so it can't interleave with another save
   // (double-clicked Save) or any other mutation (folders, deletes, import).
   const session = entryModalSession;
+  const folderId = id ? null : newEntryFolderId;
   await withVaultLock(async () => {
     try {
       const vault = await readFullVault();
@@ -216,10 +243,14 @@ async function saveEntry() {
         entry.createdAt = now;
         entries.unshift(entry);
       }
-      await writeFullVault(entries);
+      // A new entry made while a folder was open goes into that folder (if it still exists).
+      const folder = folderId ? STATE.folders.find(f => f.id === folderId) : null;
+      const folders = folder ? moveEntriesToFolder(STATE.folders, folder.id, [entry.id]) : null;
+      await writeFullVault(entries, folders ? { _folders: folders } : null);
+      if (folders) STATE.folders = folders;
       if (session === entryModalSession) closeEntryModal();
       renderHome(); // full re-render: entry list + tag chips (new tags appear) + view settings + folders
-      toast(id ? 'Entry updated' : 'Entry created', 'success');
+      toast(id ? 'Entry updated' : folder ? `Entry created in “${folder.name}”` : 'Entry created', 'success');
     } catch {
       toast('Error saving', 'error');
     }
@@ -268,6 +299,6 @@ function wireEntryViewOutsideClose() {
   });
 }
 
-export { requestCloseEntryModal, closeDiscardModal, confirmDiscardChanges };
+export { requestCloseEntryModal, closeDiscardModal, confirmDiscardChanges, hasUnsavedDraft };
 export { openEntryModal, closeEntryModal, editEntry, saveEntry, viewEntry, closeEntryView, deleteEntry, closeFieldPicker, wireEntryViewOutsideClose };
 export { openFieldPicker } from '../ui/field-picker.js';

@@ -32,7 +32,7 @@ async function saveSettings() {
       // Re-encrypt the current entries with the new settings as one serialized unit, so a
       // concurrent Save-File can't snapshot the pre-change blob.
       await rewriteVault(vault => ({ entries: vault.entries, vaultData: null }));
-      if (!DEV) startSessionTimer();
+      if (!DEV && STATE.keyMaterial) startSessionTimer(); // not if the vault locked meanwhile
       updateFileIndicator(); // its tooltip states whether auto-save is on
       toast('Settings updated', 'success');
     } catch {

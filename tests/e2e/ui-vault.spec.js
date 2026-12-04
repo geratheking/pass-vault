@@ -181,7 +181,7 @@ test.describe('vault: create flow (secret key setup)', () => {
     // Editing the key unticks "saved" (the confirmation belongs to one specific key).
     await page.locator('#custom-secret-key-input').fill('ABCDEFGH23456789JKLM');
     await expect(page.locator('#secret-saved-check')).not.toBeChecked();
-    // Valid 20-char key (A–Z no I/O, 2–9) + re-ticked → Continue enabled.
+    // Valid 20-char key (A-Z no I/O, 2-9) + re-ticked → Continue enabled.
     await page.locator('#secret-saved-check').check();
     await expect(page.locator('#secret-continue-btn')).toBeEnabled();
   });
@@ -235,12 +235,14 @@ test.describe('vault: home shell (text + buttons)', () => {
     const opts = page.locator('#sort-select option');
     await expect(opts).toHaveCount(6);
     await expect(opts.nth(0)).toHaveText('Recently updated');
-    await expect(opts.nth(4)).toHaveText('Name A–Z');
+    await expect(opts.nth(4)).toHaveText('Name A-Z');
 
     // Batch bar.
     await expect(page.locator('#batch-bar')).toContainText('Select all on this page');
     await expect(page.locator('[data-action="batch-delete"]')).toHaveText('Delete 🗑');
     await expect(page.locator('[data-action="batch-clear"]')).toHaveText('Clear All');
+
+    await expect(page.locator('#tags-filter-bar .bar-label')).toHaveText('Tags:');
 
     // View settings bar.
     await expect(page.locator('.view-settings-bar .bar-label')).toHaveText('Preview fields:');
@@ -382,10 +384,12 @@ test.describe('vault: folders (text + buttons)', () => {
     await expect(page.locator('#folder-modal')).toHaveClass(/active/);
     await expect(page.locator('#folder-modal-title')).toHaveText('New Folder');
     await expect(page.locator('#folder-name-input')).toHaveAttribute('placeholder', 'e.g. Work, Personal...');
-    await expect(page.locator('#folder-modal')).toContainText('Add entries by tag');
+    await expect(page.locator('#folder-modal')).toContainText('Add entries with selected tag');
     await expect(page.locator('#folder-modal')).toContainText('Assign entries manually');
     await expect(page.locator('#folder-modal')).toContainText('Assigned entries');
-    await expect(page.locator('[data-action="folder-add-by-tag"]')).toHaveText('Add Tag +');
+    await expect(page.locator('[data-action="folder-add-by-tag"]')).toHaveText('Add Tag');
+    await expect(page.locator('[data-action="folder-add-by-tag"]')).toBeDisabled();
+    await expect(page.locator('#folder-tag-select option').first()).toHaveText('Select tag and press "Add Tag"');
     await expect(page.locator('#folder-modal .modal-footer [data-action="folder-close"]')).toHaveText('Cancel');
     await expect(page.locator('[data-action="folder-save"]')).toHaveText('Save Folder');
   });

@@ -92,6 +92,10 @@ const VALUE_LIMITS = {
 };
 const TABLE_CELL_MAX = VALUE_LIMITS.text; // table cells share the single-line cap
 
+// At least one digit plus signs/separators: "12.50", "-40", "1 234,56", "+380 (44) 123-45-67".
+const NUMERIC_RE = /^[\p{Nd}\s+\-.,()]*\p{Nd}[\p{Nd}\s+\-.,()]*$/u;
+const NUMERIC_ERROR = 'Numbers only: digits, spaces and + - . , ( )';
+
 function fmt(n) { return n.toLocaleString('en-US'); }
 
 function entryNameError(name) {
@@ -104,10 +108,13 @@ function fieldLabelError(label) {
   return len > FIELD_LABEL_MAX ? `Field name: max ${fmt(FIELD_LABEL_MAX)} characters (now ${fmt(len)})` : '';
 }
 
-// Value length check by type. date and bip39 are bounded by format/word count (no cap here);
-// table checks every cell against TABLE_CELL_MAX.
+// Length caps by type + Number format. date/bip39 have no cap; table checks every cell.
 function fieldValueError(f) {
   if (!f || !f.type) return '';
+  if (f.type === 'numeric') {
+    const v = String(f.value ?? '');
+    if (v.trim() && !NUMERIC_RE.test(v)) return NUMERIC_ERROR;
+  }
   if (f.type === 'table') {
     for (const r of f.rows || []) {
       for (const c of r || []) {
@@ -135,4 +142,4 @@ function isValidDateValue(v) {
   return true;
 }
 
-export { FIELD_TYPES, FIELD_TYPE_KEYS, PREVIEWABLE_TYPES, normalizeLabel, createField, getSearchableText, getFieldIcon, getFieldLabel, fieldHasValue, entryNameError, fieldLabelError, fieldValueError, isValidDateValue };
+export { FIELD_TYPES, FIELD_TYPE_KEYS, PREVIEWABLE_TYPES, normalizeLabel, createField, getSearchableText, getFieldIcon, getFieldLabel, fieldHasValue, entryNameError, fieldLabelError, fieldValueError, isValidDateValue, ENTRY_NAME_MAX, VALUE_LIMITS };

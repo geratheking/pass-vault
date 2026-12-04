@@ -1,5 +1,4 @@
-// Pins the fixes from QA_REPORT.md (2026-11-21 manual QA pass): S1 #1–4, S2 #6–8, #10–11, #14–15,
-// #17, #19. Numbers refer to the report.
+// Regression tests for the 2026-11-21 manual QA pass fixes.
 import { test, expect } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';

@@ -32,10 +32,17 @@ function clearSelection() {
   renderEntries();
 }
 
+// "“Gmail”, “Bank” and 3 more" - names in the delete confirmation, so the user sees what goes.
+function describeEntries(ids, max = 5) {
+  const clip = s => (s.length > 40 ? s.slice(0, 39) + '…' : s);
+  const names = ids.map(id => `“${clip(STATE.entries.find(e => e.id === id)?.name || 'Untitled')}”`);
+  return names.slice(0, max).join(', ') + (names.length > max ? ` and ${names.length - max} more` : '');
+}
+
 function batchDelete() {
   const ids = [...STATE.selectedIds];
   if (!ids.length) return;
-  confirmWithMasterPassword(`Delete ${ids.length} selected ${ids.length > 1 ? 'entries' : 'entry'}?`, async () => {
+  confirmWithMasterPassword(`Delete ${plural(ids.length, 'selected entry', 'selected entries')}: ${describeEntries(ids)}?`, async () => {
     await withVaultLock(async () => {
       const vault = await readFullVault();
       vault.entries = vault.entries.filter(e => !ids.includes(e.id));

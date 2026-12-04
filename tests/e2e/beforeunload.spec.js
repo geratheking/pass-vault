@@ -26,6 +26,9 @@ test.describe('beforeunload dirty guard', () => {
     await page.goto('/dist/dev.html');
     await createVault(page);
     await saveVault(page); // → STATE.dirty = false
+    // A download-only save is "clean" once the user confirms the download (the page can't see
+    // whether it finished - see data-safety.spec.js QA-03).
+    await page.locator('#download-confirm-btn').click();
 
     // No dialog should appear; the navigation should simply proceed.
     await page.goto('about:blank');

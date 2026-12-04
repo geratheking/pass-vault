@@ -4,7 +4,8 @@
 
 import { handleLogin, handleCreateVault, handleLogout, setSecretPanelMode, onLoginSecretKeyInput, updateMasterPasswordUI, updateConfirmMatch, backToLogin } from './auth/auth.js';
 import { STATE } from './state.js';
-import { saveVaultFile, loadVaultBlob } from './io/vault-io.js';
+import { saveVaultFile, loadVaultBlob, confirmDownload } from './io/vault-io.js';
+import { settleChoice } from './dialogs/confirm.js';
 import { exportData, importData, closeImportModal, applyImport, confirmReplaceImport } from './io/import-export.js';
 import { exportForIOS } from './io/ios-export.js';
 import {
@@ -13,20 +14,20 @@ import {
   viewEntry, editEntry, deleteEntry, closeEntryView
 } from './actions/entries.js';
 import { openSettings, saveSettings, closeSettings } from './dialogs/settings.js';
-import { updateAutosaveWarning } from './ui/settings-ui.js';
+import { onTimeoutChange, onAutosaveChange } from './ui/settings-ui.js';
 import { changeMasterPassword, closeChangeMpModal, wipeAll, closeMpModal, confirmMpModal, confirmChangeMasterPassword } from './dialogs/mp-confirm.js';
 import { closeFirstSaveModal, regenerateSecret, copyNewSecret, finishVaultCreate, onCustomSecretKeyInput } from './dialogs/secret-setup.js';
 import { togglePasswordVisibility, removeTag, handleTagInput } from './ui/entry-modal.js';
 import { updateSecretContinueState } from './ui/secret-ui.js';
-import { toggleAdvancedSearch, toggleAdvField, onAdvSearchChange } from './ui/advanced-search.js';
+import { toggleAdvancedSearch, toggleAdvField, onAdvSearchChange, setAdvFieldSearch, clearAdvFields } from './ui/advanced-search.js';
 import { setTagSearch, toggleTagFilter, clearTagFilters } from './ui/tags-filter.js';
 import { toggleViewField, setDateMode } from './ui/view-settings.js';
 import { changePage, changePageSize } from './ui/pagination.js';
 import { setSearchQuery, renderHome, clearAllFilters } from './actions/filter-sync.js';
 import {
-  openFolderModal, closeFolderModal, saveFolder,
+  openFolderModal, closeFolderModal, saveFolder, updateFolderNameState,
   requestFolderDelete, closeFolderDeleteModal, confirmFolderDelete,
-  addEntriesByTag, removeEntryFromFolder, addEntryToFolder,
+  addEntriesByTag, syncAddByTagButton, removeEntryFromFolder, addEntryToFolder,
   setFolderAssignSearch, setFolderSearch, selectFolder, clearFolderFilter, toggleSidebar
 } from './ui/folders.js';
 import { setSort } from './core/sort.js';
@@ -39,6 +40,8 @@ const CLICK = {
   login: () => handleLogin(),
   'create-vault': () => handleCreateVault(),
   'save-file': () => saveVaultFile(),
+  'confirm-download': () => confirmDownload(),
+  'confirm-choice': (el) => settleChoice(Number(el.dataset.index)),
   'settings-open': () => openSettings(),
   'settings-save': () => saveSettings(),
   'settings-close': () => closeSettings(),
@@ -77,7 +80,8 @@ const CLICK = {
 const CHANGE = {
   'page-size': (el) => changePageSize(el.value),
   'secret-check': () => updateSecretContinueState(),
-  'settings-warn': () => updateAutosaveWarning(),
+  'settings-timeout': () => onTimeoutChange(),
+  'settings-autosave': () => onAutosaveChange(),
 };
 
 const INPUT = {
@@ -131,6 +135,8 @@ if (FEATURE_FILTERING) {
 
 if (FEATURE_ADVANCEDSEARCH) {
   CLICK['adv-toggle'] = () => toggleAdvancedSearch();
+  CLICK['adv-fields-clear'] = () => clearAdvFields();
+  INPUT['adv-field-search'] = (el) => setAdvFieldSearch(el.value);
   CHANGE['adv-field'] = (el) => toggleAdvField(el.dataset.label);
   CHANGE['adv-date'] = () => onAdvSearchChange();
 }
@@ -157,9 +163,11 @@ if (FEATURE_FOLDERS) {
   CLICK['folder-close'] = () => closeFolderModal();
   CLICK['folder-save'] = () => saveFolder();
   CLICK['folder-add-by-tag'] = () => addEntriesByTag();
+  CHANGE['folder-tag'] = () => syncAddByTagButton();
   CLICK['sidebar-toggle'] = () => toggleSidebar();
   CLICK['folder-select'] = (el) => selectFolder(el.dataset.id);
   CLICK['folder-clear'] = () => clearFolderFilter();
+  CLICK['folder-open'] = (el) => { if (STATE.activeFolderFilter !== el.dataset.id) selectFolder(el.dataset.id); };
   CLICK['folder-edit'] = (el) => openFolderModal(el.dataset.id);
   CLICK['folder-delete'] = (el) => requestFolderDelete(el.dataset.id);
   CLICK['folder-delete-close'] = () => closeFolderDeleteModal();
@@ -169,6 +177,7 @@ if (FEATURE_FOLDERS) {
   CLICK['folder-assign-add'] = (el) => addEntryToFolder(el.dataset.id);
   INPUT['folder-search'] = (el) => setFolderSearch(el.value);
   INPUT['folder-assign-search'] = (el) => setFolderAssignSearch(el.value);
+  INPUT['folder-name'] = () => updateFolderNameState();
 }
 
 function bindDelegatedEvents() {

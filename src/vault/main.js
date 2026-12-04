@@ -2,17 +2,17 @@ import { STATE, setOriginalHtml } from './state.js';
 import { bindDelegatedEvents } from './dom-events.js';
 import { updateLoginUI, handleCreateVault, handleLogout } from './auth/auth.js';
 import { touchSession } from './auth/session.js';
-import { closeEntryView, closeFieldPicker, closeDiscardModal, wireEntryViewOutsideClose } from './actions/entries.js';
+import { closeEntryView, closeFieldPicker, closeDiscardModal, wireEntryViewOutsideClose, hasUnsavedDraft } from './actions/entries.js';
 import { isFieldPickerOpen } from './ui/field-picker.js';
 import { closeMpModal, closeChangeMpModal } from './dialogs/mp-confirm.js';
 import { closeFirstSaveModal } from './dialogs/secret-setup.js';
 import { closeSettings } from './dialogs/settings.js';
-import { loadVaultBlob, toEntryRecord, primeSessionKey } from './io/vault-io.js';
+import { loadVaultBlob, applyVaultPayload, noteActivity, isVaultBusy, isDownloadUnconfirmed } from './io/vault-io.js';
+import { settleConfirm } from './dialogs/confirm.js';
 import { toast } from '../shared/utils.js';
-import { normalizeSettings } from '../shared/crypto.js';
-import { enforceSingleFolder } from './core/folder-membership.js';
 import { openVault } from '../shared/vault-open.js';
 import { showApp } from './ui/app-ui.js';
+import { applySettingsToUI } from './ui/settings-ui.js';
 import { closeImportModal } from './io/import-export.js';
 import { wireHelpTooltips, wireHelpPopovers } from './ui/help-tooltip.js';
 import { closeFolderDeleteModal } from './ui/folders.js';
@@ -66,6 +66,7 @@ function markDialogs() {
 // The entry modal ignores Esc: a draft closes only via Cancel / ✕, so a stray Esc can't lose typed data.
 function handleEscape() {
   const isOpen = id => document.getElementById(id)?.classList.contains('active');
+  if (isOpen('confirm-modal')) { settleConfirm(false); return; }       // = Cancel
   if (isOpen('discard-modal')) { closeDiscardModal(); return; }        // = "Keep editing"
   if (isFieldPickerOpen()) { closeFieldPicker(); return; }
   if (isOpen('mp-modal')) { closeMpModal(); return; }
@@ -91,19 +92,24 @@ function wireConfirmPassword() {
   });
 }
 
+// Ask before closing while anything could still be lost.
 function wireBeforeUnload() {
   window.addEventListener('beforeunload', e => {
-    if (STATE.dirty) {
+    if (STATE.dirty || isDownloadUnconfirmed() || isVaultBusy() || hasUnsavedDraft()) {
       e.preventDefault();
       e.returnValue = '';
     }
   });
 }
 
-function wireSessionTouch() {
-  const events = ['keydown', 'mousedown', 'mousemove', 'touchstart', 'scroll'];
-  for (const evt of events) {
-    document.addEventListener(evt, touchSession, { passive: true });
+// Activity delays both auto-logout and auto-save.
+function wireActivity() {
+  const onActivity = () => {
+    noteActivity();
+    if (FEATURE_SESSIONMANAGER) touchSession();
+  };
+  for (const evt of ['keydown', 'mousedown', 'mousemove', 'touchstart', 'scroll']) {
+    document.addEventListener(evt, onActivity, { passive: true });
   }
 }
 
@@ -111,15 +117,9 @@ async function autoUnlockDemo() {
   try {
     const blob = loadVaultBlob();
     if (!blob) return false;
-    const { keyMaterial, payload, usesSecret, sessionKey } = await openVault(blob, {
+    applyVaultPayload(await openVault(blob, {
       password: DEMO_CREDENTIALS.password, secret: DEMO_CREDENTIALS.secret,
-    });
-    STATE.keyMaterial = keyMaterial;
-    primeSessionKey(keyMaterial, sessionKey);
-    STATE.vaultUsesSecret = usesSecret;
-    STATE.settings = normalizeSettings(payload.settings);
-    STATE.entries = (Array.isArray(payload.entries) ? payload.entries : []).map(toEntryRecord);
-    STATE.folders = enforceSingleFolder(Array.isArray(payload._folders) ? payload._folders : []);
+    }));
     showApp();
     return true;
   } catch (err) {
@@ -166,6 +166,8 @@ async function autoUnlockDemo() {
   bindDelegatedEvents();
   // session.js fires this on timeout. An event avoids an import cycle with auth.js.
   window.addEventListener('vault-session-expired', handleLogout);
+  // vault-io loaded a newer copy of the file into memory.
+  window.addEventListener('vault-reloaded', () => { applySettingsToUI(); showApp(); });
   wireEntryViewOutsideClose();
   wireHelpTooltips();
   if (HOSTED) wireHelpPopovers();
@@ -173,5 +175,5 @@ async function autoUnlockDemo() {
   markDialogs();
   wireConfirmPassword();
   wireBeforeUnload();
-  if (FEATURE_SESSIONMANAGER) wireSessionTouch();
+  wireActivity();
 })();

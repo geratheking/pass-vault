@@ -6,9 +6,8 @@ import { toast } from '../../shared/utils.js';
 import { defaultViewState } from '../../shared/state-defaults.js';
 import { STATE, setPendingCreate, setPendingNewSecret, getSessionTimer, setSessionTimer,
   setSecretPanelMode as setSecretPanelModeState, getSecretPanelMode } from '../state.js';
-import { normalizeSettings } from '../../shared/crypto.js';
-import { enforceSingleFolder } from '../core/folder-membership.js';
-import { loadVaultBlob, toEntryRecord, primeSessionKey, clearSessionKey } from '../io/vault-io.js';
+import { loadVaultBlob, isVaultDamaged, applyVaultPayload, clearSessionKey, whenVaultIdle } from '../io/vault-io.js';
+import { settleConfirm } from '../dialogs/confirm.js';
 import { showApp, clearSensitiveFields } from '../ui/app-ui.js';
 import { applySettingsToUI } from '../ui/settings-ui.js';
 import { updateSecretCounter, updateSecretContinueState } from '../ui/secret-ui.js';
@@ -37,6 +36,16 @@ function clearLoginFields() {
 }
 
 function updateLoginUI() {
+  const damaged = isVaultDamaged();
+  document.getElementById('login-form').classList.toggle('hidden', damaged);
+  const hintEl = document.getElementById('login-hint');
+  hintEl.classList.toggle('login-damaged', damaged);
+  if (damaged) {
+    hintEl.textContent = 'This vault file is damaged: its encrypted data can\'t be read. Nothing was changed. ' +
+      'Don\'t save over it - keep this file and open a backup copy of your vault instead.';
+    return;
+  }
+
   const blob = loadVaultBlob();
   const secretGroup = document.getElementById('secret-key-group');
   const needsSecret = blob && vaultRequiresSecret(blob);
@@ -71,19 +80,13 @@ function updateLoginUI() {
 
 async function unlockWithCredentials(password, secret) {
   // No char/length validation at login: a wrong key just fails decryption, so a guesser gets no hints.
-  const { keyMaterial, payload, usesSecret, sessionKey } = await openVault(loadVaultBlob(), { password, secret });
-  STATE.keyMaterial = keyMaterial;
-  primeSessionKey(keyMaterial, sessionKey); // reuse the login derivation for every later save
-  STATE.vaultUsesSecret = usesSecret;
-  STATE.settings = normalizeSettings(payload.settings);
-  STATE.entries = (Array.isArray(payload.entries) ? payload.entries : []).map(toEntryRecord);
-  // Older vaults may put an entry in several folders; fix in memory, persist on the next write.
-  STATE.folders = enforceSingleFolder(Array.isArray(payload._folders) ? payload._folders : []);
+  applyVaultPayload(await openVault(loadVaultBlob(), { password, secret }));
   applySettingsToUI();
 }
 
 async function handleCreateVault() {
   if (READONLY) { toast('View mode: vault creation is only available on desktop', 'info'); return; }
+  if (loadVaultBlob() || isVaultDamaged()) return; // create is for the empty master file only
 
   const { password, confirmPassword } = getLoginCredentials();
   if (!password.trim()) { toast('Enter master password', 'error'); return; }
@@ -201,16 +204,45 @@ const DECRYPTED_INPUTS = [
   'folder-name-input', 'folder-assign-search', 'adv-date-from', 'adv-date-to',
 ];
 
+// Dialog texts that may hold entry / folder names.
+const DECRYPTED_TEXTS = {
+  'entry-modal-title': 'New Entry', 'view-title': 'View', 'mp-message': '', 'folder-delete-title': 'Delete folder',
+};
+
 function clearDecryptedDom() {
   DECRYPTED_CONTAINERS.forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = ''; });
   DECRYPTED_INPUTS.forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  Object.entries(DECRYPTED_TEXTS).forEach(([id, text]) => {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = text; el.removeAttribute('title'); }
+  });
   // Entry-modal tag chips sit next to the tag input in #tags-container; remove only the chips.
   document.querySelectorAll('#tags-container .tag').forEach(t => t.remove());
   const title = document.getElementById('page-title');
   if (title) title.textContent = 'All entries';
 }
 
+let locking = null;
+
+// Hide the UI now, let a running save finish, then wipe. Wiping first would lose that save
+// and let it re-render decrypted entries after the lock.
 function handleLogout() {
+  if (locking) return locking;
+  if (getSessionTimer()) clearInterval(getSessionTimer());
+  setSessionTimer(null);
+  document.body.classList.add('vault-locking');
+  locking = whenVaultIdle().then(() => {
+    try {
+      wipeAndShowLogin();
+    } finally {
+      document.body.classList.remove('vault-locking');
+      locking = null;
+    }
+  });
+  return locking;
+}
+
+function wipeAndShowLogin() {
   // Don't reset dirty here: the in-DOM blob may be newer than the file on disk, so
   // beforeunload must keep warning if the tab closes after logout.
   STATE.keyMaterial = null;
@@ -229,6 +261,7 @@ function handleLogout() {
   closeEntryView();
   if (FEATURE_FOLDERS) { closeFolderModal(); closeFolderDeleteModal(); setFolderSearch(''); }
   if (FEATURE_IMPORTEXPORT) closeImportModal();
+  settleConfirm(false); // an open confirm counts as "Cancel"
   document.querySelectorAll('.modal-overlay.active').forEach(m => m.classList.remove('active'));
   clearSensitiveFields();
   clearLoginFields();

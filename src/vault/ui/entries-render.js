@@ -16,6 +16,11 @@ import { advancedFiltersActive, syncAdvIndicator } from './adv-indicator.js';
 function renderEntries() {
   const search = getCurrentSearch();
   let filtered = applyAllFilters(STATE, search);
+  // Deselect rows hidden by filters, so batch actions touch only what is shown.
+  if (STATE.selectedIds.length) {
+    const listed = new Set(filtered.map(e => e.id));
+    STATE.selectedIds = STATE.selectedIds.filter(id => listed.has(id));
+  }
   if (FEATURE_SORTING) {
     filtered = sortEntries(filtered);
     const sortSel = document.getElementById('sort-select');
@@ -78,11 +83,13 @@ function renderEntries() {
       <div class="eh-cell">Name</div>
       ${previewKeys.map(k => `<div class="eh-cell" data-pkey="${escAttr(k)}">${escHtml(labelByKey.get(k) || k)}</div>`).join('')}
       <div class="eh-cell"></div>
+      <div class="eh-cell">${FEATURE_FOLDERS ? 'Folder' : ''}</div>
       <div class="eh-cell">Tags</div>
       <div class="eh-cell"></div>`;
   }
 
   const dateMode = STATE.viewSettings.dateMode || 'created';
+  const folderOfEntry = new Map(STATE.folders.flatMap(f => (f.entryIds || []).map(id => [id, f])));
 
   list.innerHTML = paged.map(e => {
     const safeId = escAttr(e.id);
@@ -115,6 +122,7 @@ function renderEntries() {
         </div>
         ${previewCells}
         <div class="grid-cell spacer-cell"></div>
+        ${folderCell(FEATURE_FOLDERS && folderOfEntry.get(e.id))}
         <div class="grid-cell tags-cell" data-action="noop">${renderTagsCell(e.tags || [])}</div>
         <div class="grid-cell actions-cell">${viewBtn}${editDel}</div>
       </div>`;
@@ -134,6 +142,13 @@ function flashPreviewColumn() {
     .forEach(el => { if (el.dataset.pkey === key) el.classList.add('col-flash'); });
 }
 
+function folderCell(folder) {
+  if (!folder) return '<div class="grid-cell folder-cell"></div>';
+  return `<div class="grid-cell folder-cell" data-action="noop">
+    <button type="button" class="entry-folder-chip" data-action="folder-open" data-id="${escAttr(folder.id)}"
+      title="Open folder ${escAttr(folder.name)}">📁 ${escHtml(folder.name)}</button></div>`;
+}
+
 function updateCurrentFolderLabel() {
   const el = document.getElementById('page-title');
   if (!el) return;
@@ -141,7 +156,8 @@ function updateCurrentFolderLabel() {
     ? (STATE.folders || []).find(f => f.id === STATE.activeFolderFilter)
     : null;
   if (folder) {
-    el.innerHTML = `<button type="button" class="page-title-folder" data-action="folder-clear" title="Back to all entries">📁 ${escHtml(folder.name)}</button>`;
+    el.innerHTML = '<button type="button" class="page-title-back" data-action="folder-clear" title="Back to all entries">All entries</button>' +
+      `<span class="page-title-sep">/</span><span class="page-title-folder">📁 ${escHtml(folder.name)}</span>`;
   } else {
     el.textContent = 'All entries';
   }

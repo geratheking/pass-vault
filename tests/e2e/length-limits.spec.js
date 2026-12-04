@@ -51,3 +51,51 @@ test('length limits: over-limit name/label/value show inline error and mark Save
   await expect(nameErr).toBeHidden();
   await expect(saveBtn).not.toHaveClass(/is-incomplete/);
 });
+
+test('folder name counter tracks length and flags over-limit before save', async ({ page }) => {
+  await stubFsApi(page);
+  await page.goto('/dist/vault-generator.html');
+  await createVault(page);
+
+  await page.locator('[data-action="folder-new"]').click();
+  await expect(page.locator('#folder-modal')).toHaveClass(/active/);
+  const counter = page.locator('#folder-name-counter');
+  const err = page.locator('#folder-name-error');
+  await expect(counter).toHaveText('0/64');
+
+  await page.locator('#folder-name-input').fill('Work');
+  await expect(counter).toHaveText('4/64');
+  await expect(counter).not.toHaveClass(/over/);
+  await expect(err).toBeHidden();
+
+  await page.locator('#folder-name-input').fill('x'.repeat(70));
+  await expect(counter).toHaveText('70/64');
+  await expect(counter).toHaveClass(/over/);
+  await expect(err).toBeVisible();
+  await expect(err).toContainText('max 64 characters');
+
+  await page.locator('#folder-name-input').fill('Work');
+  await expect(err).toBeHidden();
+  await expect(counter).not.toHaveClass(/over/);
+});
+
+test('entry name and field value counters track length and flag over-limit', async ({ page }) => {
+  await stubFsApi(page);
+  await page.goto('/dist/vault-generator.html');
+  await createVault(page);
+
+  await page.locator('#add-entry-btn').click();
+  await expect(page.locator('#entry-modal')).toHaveClass(/active/);
+  await page.locator('#entry-name').fill('Gmail');
+  await expect(page.locator('#entry-name-counter')).toHaveText('5/255');
+
+  const row = page.locator('.field-row').first();
+  const counter = row.locator('.field-value-counter');
+  await row.locator('.field-value-input').fill('a'.repeat(600));
+  await expect(counter).toHaveText('600/512');
+  await expect(counter).toHaveClass(/over/);
+
+  await row.locator('.field-value-input').fill('abc');
+  await expect(counter).toHaveText('3/512');
+  await expect(counter).not.toHaveClass(/over/);
+});

@@ -1,12 +1,21 @@
-// autoSave: seconds between auto-saves after a file is linked; 0 = off (default)
+// autoSave: seconds of inactivity before a linked file is auto-saved; 0 = off (default)
 const DEFAULT_SETTINGS = { timeout: 3600, iterations: 300000, autoSave: 0 };
 // Minimum PBKDF2 iterations for new writes. Older vaults with fewer still open (decryption
 // uses the count stored in the blob) and get re-encrypted at this minimum on their next write.
 const MIN_ITERATIONS = 300000;
+const AUTOSAVE_CHOICES = [0, 60, 300, 600];
+
+// Auto-save must run before auto-logout (timeout 0 = never logs out).
+function autoSaveAllowed(autoSave, timeout) {
+  return !autoSave || !timeout || autoSave < timeout;
+}
 
 function normalizeSettings(stored) {
   const s = { ...DEFAULT_SETTINGS, ...(stored || {}) };
   if (!(Number(s.iterations) >= MIN_ITERATIONS)) s.iterations = MIN_ITERATIONS;
+  // Snap old values (e.g. 1 hour) down to an offered choice.
+  s.autoSave = Math.max(0, ...AUTOSAVE_CHOICES.filter(v => v <= (Number(s.autoSave) || 0)));
+  if (!autoSaveAllowed(s.autoSave, s.timeout)) s.autoSave = 0;
   return s;
 }
 
@@ -110,4 +119,4 @@ const CRYPTO = {
   }
 };
 
-export { DEFAULT_SETTINGS, MIN_ITERATIONS, normalizeSettings, CRYPTO };
+export { DEFAULT_SETTINGS, MIN_ITERATIONS, autoSaveAllowed, normalizeSettings, CRYPTO };

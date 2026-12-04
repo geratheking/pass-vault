@@ -5,7 +5,8 @@ import { renderEntries } from './entries-render.js';
 import { renderHome } from '../actions/filter-sync.js';
 import { readFullVault, writeFullVault, withVaultLock } from '../io/vault-io.js';
 import { confirmWithMasterPassword } from '../dialogs/mp-confirm.js';
-import { moveEntriesToFolder, folderOf, folderNameError } from '../core/folder-membership.js';
+import { moveEntriesToFolder, folderOf, folderNameError, FOLDER_NAME_MAX } from '../core/folder-membership.js';
+import { setCharCounter } from './char-counter.js';
 
 // Working copy of the folder being created/edited in the modal. Saved on save,
 // discarded on cancel, so assignment works even for not-yet-saved folders.
@@ -36,16 +37,32 @@ function openFolderModal(folderId = null) {
     titleEl.textContent = 'New Folder';
     nameInput.value = '';
   }
+  updateFolderNameState();
 
   if (assignSearch) assignSearch.value = '';
   renderFolderEntriesList();
   renderFolderAssignResults('');
 
-  const allTags = getAllTags();
-  tagSelect.innerHTML = '<option value="">Select tag</option>' +
-    allTags.map(t => `<option value="${escAttr(t)}">${escHtml(t)}</option>`).join('');
+  tagSelect.innerHTML = '<option value="">Select tag and press "Add Tag"</option>' +
+    getAllTags().map(t => `<option value="${escAttr(t)}">${escHtml(t)}</option>`).join('');
+  syncAddByTagButton();
 
   setTimeout(() => nameInput.focus(), 100);
+}
+
+function updateFolderNameState() {
+  const nameInput = document.getElementById('folder-name-input');
+  if (!nameInput) return;
+  const name = nameInput.value.trim();
+  const counter = document.getElementById('folder-name-counter');
+  if (counter) setCharCounter(counter, name.length, FOLDER_NAME_MAX);
+  // Live: only the length error; empty/duplicate are reported on save.
+  const errEl = document.getElementById('folder-name-error');
+  if (errEl) {
+    const err = name.length > FOLDER_NAME_MAX ? folderNameError(name, STATE.folders, editingFolder?.id) : '';
+    errEl.textContent = err;
+    errEl.classList.toggle('hidden', !err);
+  }
 }
 
 function renderFolderEntriesList() {
@@ -114,6 +131,10 @@ function removeEntryFromFolder(entryId) {
   if (!editingFolder) return;
   editingFolder.entryIds = editingFolder.entryIds.filter(id => id !== entryId);
   refreshAssign();
+}
+
+function syncAddByTagButton() {
+  document.getElementById('folder-add-by-tag-btn').disabled = !document.getElementById('folder-tag-select').value;
 }
 
 function addEntriesByTag() {
@@ -345,9 +366,9 @@ function initSidebar() {
 }
 
 export {
-  openFolderModal, closeFolderModal, saveFolder, deleteFolder,
+  openFolderModal, closeFolderModal, saveFolder, updateFolderNameState, deleteFolder,
   requestFolderDelete, closeFolderDeleteModal, confirmFolderDelete,
-  addEntriesByTag, removeEntryFromFolder, addEntryToFolder,
+  addEntriesByTag, syncAddByTagButton, removeEntryFromFolder, addEntryToFolder,
   setFolderAssignSearch, setFolderSearch, renderFolderSidebar,
   selectFolder, clearFolderFilter, toggleSidebar, initSidebar
 };

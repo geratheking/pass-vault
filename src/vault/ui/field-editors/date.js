@@ -59,7 +59,7 @@ function renderDateEditor(field, ctx) {
     if (v === '') { lastValidTime = ''; field.value = datePart() || ''; api.onValueChange(); return; }
     if (!TIME_RE.test(v)) {
       timeInput.value = lastValidTime;
-      toast('Use HH:MM (00:00–23:59)', 'error');
+      toast('Use HH:MM (00:00-23:59)', 'error');
       return;
     }
     lastValidTime = v;

@@ -1,6 +1,19 @@
 /* Shared helpers for the field editors (scalar, multiline, ...).
    Plain DOM code with no STATE import, so any editor module can use them. */
 
+import { toast } from '../../../shared/utils.js';
+
+// One-line inputs lose line breaks on paste: warn. Leading/trailing breaks don't count.
+function warnOnMultilinePaste(input) {
+  input.addEventListener('paste', (e) => {
+    const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+    if (/[\r\n]/.test(text.replace(/^[\r\n]+|[\r\n]+$/g, ''))) {
+      toast('The pasted text has several lines, but this is a one-line field: the line breaks were not kept. ' +
+        'Use a Multi-line field for keys and lists.', 'info', { duration: 8000 });
+    }
+  });
+}
+
 // Placeholder text: "<EntityName> <field name>", with the field name lowercased.
 // Example: entity "Gmail" + label "Login" → "Gmail login".
 // The caller passes the entity name (the entry modal's name input).
@@ -63,4 +76,4 @@ function attachScalarMasking(input, originalType, wrapEl) {
   return setMasked;
 }
 
-export { computePlaceholder, updateFieldPlaceholder, createEyeToggle, attachScalarMasking };
+export { computePlaceholder, updateFieldPlaceholder, createEyeToggle, attachScalarMasking, warnOnMultilinePaste };

@@ -1,4 +1,4 @@
-import { computePlaceholder, createEyeToggle } from './shared.js';
+import { computePlaceholder, createEyeToggle, warnOnMultilinePaste } from './shared.js';
 import { updateStrength } from '../entry-modal.js';
 
 /* No setMasked: the value stays type=password. The "Encrypted" flag only marks
@@ -14,6 +14,7 @@ function renderPasswordEditor(field, ctx) {
   pwInput.value = field.value;
   pwInput.placeholder = computePlaceholder(document.getElementById('entry-name')?.value, field);
   pwInput.addEventListener('input', (e) => { field.value = e.target.value; updateStrength(); api.onValueChange(); });
+  warnOnMultilinePaste(pwInput);
   pwWrap.appendChild(pwInput);
   const { btn } = createEyeToggle({
     className: 'toggle-vis',

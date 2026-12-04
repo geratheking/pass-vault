@@ -89,7 +89,7 @@
         </div>
         <input data-input="custom-secret-key" id="custom-secret-key-input" class="input secret-key-input" type="text" placeholder="XXXX XXXX XXXX XXXX XXXX" autocomplete="off" spellcheck="false">
         <div id="secret-validation-msg" class="secret-error"></div>
-        <p class="secret-hint">Exactly 20 characters: Latin A–Z <b>(except I, O)</b> and digits <b>2–9</b>.</p>
+        <p class="secret-hint">Exactly 20 characters: Latin A-Z <b>(except I, O)</b> and digits <b>2-9</b>.</p>
       </div>
       <label class="secret-confirm-row">
         <input data-change="secret-check" id="secret-saved-check" type="checkbox">
@@ -129,7 +129,19 @@
       <div id="advanced-search-panel" class="advanced-search-panel hidden">
         <div class="adv-search-row">
           <label>In fields:</label>
-          <div id="adv-fields-checks" class="adv-checks"></div>
+          <div class="adv-fields">
+            <div class="adv-fields-col">
+              <input data-input="adv-field-search" id="adv-field-search" class="input adv-field-search" type="text" placeholder="Filter fields…" autocomplete="off">
+              <div id="adv-fields-checks" class="adv-checks"></div>
+            </div>
+            <div class="adv-fields-col">
+              <div class="adv-fields-head">
+                <span>Search only in<span id="adv-fields-selected-count"></span></span>
+                <button data-action="adv-fields-clear" id="adv-fields-clear" class="btn btn-ghost btn-sm hidden" type="button">Clear</button>
+              </div>
+              <div id="adv-fields-selected" class="adv-checks"></div>
+            </div>
+          </div>
         </div>
         <div class="adv-search-row">
           <label>Date range:</label>
@@ -152,8 +164,11 @@
       <button data-action="logout" class="btn btn-secondary btn-icon-sq" title="Lock vault">🔒</button>
     </div>
     <div class="status-bar">
-      <span id="file-indicator" title=""></span>
+      <span class="file-indicator-row"><span id="file-indicator" title=""></span><span id="file-indicator-help" class="help-icon" tabindex="0" data-tooltip="">?</span></span>
       <span id="dirty-pill" class="dirty-pill hidden">● unsaved changes</span>
+      <span id="saved-note" class="saved-note hidden"></span>
+      <button id="download-confirm-btn" data-action="confirm-download" class="status-action hidden" type="button"
+        title="Your browser was asked to download the vault file. Check that the download finished and replaced your old vault file, then click here. Until then, closing this tab asks for confirmation.">⬇ Confirm download</button>
     </div>
   </div>
 
@@ -182,8 +197,8 @@
             <option value="updatedAt:asc">Least recently updated</option>
             <option value="createdAt:desc">Newest</option>
             <option value="createdAt:asc">Oldest</option>
-            <option value="name:asc">Name A–Z</option>
-            <option value="name:desc">Name Z–A</option>
+            <option value="name:asc">Name A-Z</option>
+            <option value="name:desc">Name Z-A</option>
           </select>
           <!--/FEATURE:sorting-->
           <button data-action="entry-new" id="add-entry-btn" class="btn btn-primary btn-sm">Add new Entry +</button>
@@ -204,9 +219,11 @@
       <!--/FEATURE:batchActions-->
 
       <!--FEATURE:filtering--><div id="tags-filter-bar" class="tags-filter-bar">
+        <label class="bar-label">Tags:</label>
         <div id="tags-filter-chips" class="tags-filter-chips"></div>
-        <input data-input="tag-search" id="tag-search-input" class="input tag-search-input" type="text" placeholder="Filter tags…" title="Show only tags matching this text (active filters stay applied)">
         <button data-action="clear-tags" id="clear-tags-btn" class="btn btn-ghost btn-sm clear-tags-btn hidden" type="button">Clear filters</button>
+        <span class="bar-sep"></span>
+        <input data-input="tag-search" id="tag-search-input" class="input tag-search-input" type="text" placeholder="Filter tags…" title="Show only tags matching this text (active filters stay applied)">
       </div>
       <!--/FEATURE:filtering-->
 
@@ -215,8 +232,10 @@
         <label class="bar-label">Preview fields:</label>
         <div id="view-settings-chips" class="view-settings-chips"></div>
         <span class="bar-sep"></span>
-        <button data-action="date-mode" data-mode="created" id="date-mode-created" class="view-setting-chip" type="button">Created at</button>
-        <button data-action="date-mode" data-mode="modified" id="date-mode-modified" class="view-setting-chip" type="button">Modified at</button>
+        <div class="bar-end">
+          <button data-action="date-mode" data-mode="created" id="date-mode-created" class="view-setting-chip" type="button">Created at</button>
+          <button data-action="date-mode" data-mode="modified" id="date-mode-modified" class="view-setting-chip" type="button">Modified at</button>
+        </div>
       </div>
       <!--/FEATURE:viewSettings-->
 
@@ -254,9 +273,10 @@
     <div class="modal-body">
       <input id="entry-id" type="hidden">
       <div class="form-group">
-        <label>Name</label>
+        <div class="label-row"><label>Name</label><span id="entry-name-counter" class="char-counter"></span></div>
         <input id="entry-name" class="input" type="text" placeholder="e.g.: Gmail">
         <div id="entry-name-error" class="field-length-error hidden"></div>
+        <div id="entry-folder-note" class="entry-folder-note hidden"></div>
       </div>
       <div class="form-group">
         <label>Fields (drag &amp; drop if needed)</label>
@@ -312,6 +332,17 @@
   </div>
 </div>
 
+<!-- ===== GENERIC CONFIRM (e.g. "remove filled BIP-39 words?") ===== -->
+<div id="confirm-modal" class="modal-overlay">
+  <div class="modal modal-md">
+    <div class="modal-header"><h2 id="confirm-title">Are you sure?</h2></div>
+    <div class="modal-body">
+      <p id="confirm-message" class="modal-msg"></p>
+    </div>
+    <div id="confirm-footer" class="modal-footer"></div>
+  </div>
+</div>
+
 <!-- ===== MASTER PASSWORD CONFIRM MODAL ===== -->
 <div id="mp-modal" class="modal-overlay">
   <div class="modal modal-sm">
@@ -359,6 +390,8 @@
         <input id="change-mp-confirm" data-keydown="change-mp-confirm" class="input" type="password" placeholder="Repeat password" autocomplete="new-password">
       </div>
       <p class="secret-hint mb-035">Secret key does not change - it is used for verification and remains the same.</p>
+      <p id="change-mp-backup-note" class="settings-warning">⚠️ Backups (📤 Export JSON) and iOS files (.svault) made before this change
+        still open only with your <b>current</b> password. Keep that password with them, or make new ones after the change.</p>
       <div id="change-mp-error" class="secret-error"></div>
     </div>
     <div class="modal-footer">
@@ -407,7 +440,7 @@
         <h3>Security</h3>
         <div class="settings-row">
           <label>Auto-logout <span class="help-icon" tabindex="0" data-tooltip="Locks the vault after this long without any keyboard, mouse or touch activity.">?</span></label>
-          <select id="setting-timeout" class="select" data-change="settings-warn">
+          <select id="setting-timeout" class="select" data-change="settings-timeout">
             <option value="0">Never</option>
             <option value="300">5 minutes</option>
             <option value="900">15 minutes</option>
@@ -432,15 +465,16 @@
       <div class="settings-section">
         <h3>Data</h3>
         <div class="settings-row">
-          <label>Auto-save after inactivity <span class="help-icon" tabindex="0" data-tooltip="When a vault file is linked, your changes are saved to it once you have stopped editing for the selected time (each new change restarts the wait).">?</span></label>
-          <select id="setting-autosave" class="select" data-change="settings-warn">
+          <label>Auto-save after inactivity</label>
+          <select id="setting-autosave" class="select" data-change="settings-autosave">
             <option value="0" selected>Off</option>
             <option value="60">1 minute</option>
             <option value="300">5 minutes</option>
-            <option value="3600">1 hour</option>
+            <option value="600">10 minutes</option>
           </select>
         </div>
         <div id="autosave-warn" class="settings-warning hidden"></div>
+        <div id="autosave-link-hint" class="settings-hint hidden"></div>
         <div class="settings-row">
           <label>Delete all data</label>
           <button data-action="wipe" class="btn btn-danger btn-sm">🗑 Wipe</button>
@@ -466,14 +500,15 @@
     </div>
     <div class="modal-body">
       <div class="form-group">
-        <label>Folder name</label>
-        <input id="folder-name-input" class="input" type="text" placeholder="e.g. Work, Personal...">
+        <div class="label-row"><label>Folder name</label><span id="folder-name-counter" class="char-counter"></span></div>
+        <input id="folder-name-input" data-input="folder-name" class="input" type="text" placeholder="e.g. Work, Personal...">
+        <div id="folder-name-error" class="field-length-error hidden"></div>
       </div>
       <div id="folder-add-by-tag-wrap" class="form-group">
-        <label>Add entries by tag</label>
+        <label>Add entries with selected tag</label>
         <div class="btn-group">
-          <select id="folder-tag-select" class="select flex-1"><option value="">Select tag</option></select>
-          <button data-action="folder-add-by-tag" class="btn btn-secondary btn-sm" type="button">Add Tag +</button>
+          <select id="folder-tag-select" data-change="folder-tag" class="select flex-1"></select>
+          <button id="folder-add-by-tag-btn" data-action="folder-add-by-tag" class="btn btn-secondary btn-sm" type="button" disabled>Add Tag</button>
         </div>
       </div>
       <div class="form-group">

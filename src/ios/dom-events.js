@@ -4,7 +4,7 @@ import { toggleTagFilter, clearTagFilters } from './ui/tags-filter.js';
 import { toggleViewField, setDateMode } from './ui/view-settings.js';
 import { changePage, changePageSize } from './ui/pagination.js';
 import { selectFolder, setFolderSearch } from './ui/folders.js';
-import { toggleAdvancedSearch, toggleAdvField } from './ui/advanced-search.js';
+import { toggleAdvancedSearch, toggleAdvField, setAdvFieldSearch, clearAdvFields } from './ui/advanced-search.js';
 import { setSearchQuery, renderHome } from './ui/filter-sync.js';
 import { setSort } from './core/sort.js';
 import { delegate } from '../shared/dom-delegate.js';
@@ -24,6 +24,7 @@ const CLICK = {
   'page-next': () => changePage(1),
   'folder-select': (el) => selectFolder(el.dataset.id),
   'adv-toggle': () => toggleAdvancedSearch(),
+  'adv-fields-clear': () => clearAdvFields(),
   'pw-toggle': (el) => {
     const input = document.getElementById(el.dataset.target);
     if (!input) return;
@@ -41,6 +42,7 @@ const CHANGE = {
 const INPUT = {
   search: (el) => setSearchQuery(el.value),
   'folder-search': (el) => setFolderSearch(el.value),
+  'adv-field-search': (el) => setAdvFieldSearch(el.value),
   'secret-key': () => onUnlockSecretKeyInput(),
 };
 

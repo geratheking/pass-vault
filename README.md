@@ -38,6 +38,13 @@ Or [download it directly](https://github.com/geratheking/pass-vault/releases/lat
 > Always save with the **Save File** button in the app.
 > Do not use the browser's "Save page as". It can save your data unencrypted.
 
+> In Firefox and Safari, **Save File** downloads a new copy of your vault. Move it over your old file,
+> then click **⬇ Confirm download** at the top right. Until you do, closing the tab asks first.
+
+> File is checked before every save in Chrome. If it was changed somewhere else
+> (another tab or browser, another computer, a sync app), the app asks first: reload the newer file,
+> save as a copy, or overwrite. After each save it reads the file back to make sure the save worked.
+
 ### What you can store
 
 - Logins, passwords, notes, links, emails, numbers, dates

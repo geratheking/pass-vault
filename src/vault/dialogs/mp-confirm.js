@@ -50,6 +50,8 @@ async function confirmMpModal() {
     const action = getPendingMpAction();
     setPendingMpAction(null);
     closeMpModal();
+    // Locked while the password was being checked: nothing decrypted is left to act on.
+    if (!STATE.keyMaterial) return;
     if (action) await action();
   } catch {
     toast('Wrong master password or secret key', 'error');
@@ -143,7 +145,8 @@ async function confirmChangeMasterPassword() {
   // Like wipe: a linked file gets the re-keyed vault right away (outside the lock);
   // otherwise it stays dirty for Save File.
   if (getFileHandle()) await saveVaultFile();
-  toast('Master password changed', 'success');
+  toast('Master password changed. Older backups still need the old password - make a new backup.', 'success',
+    { duration: 8000 });
 }
 
 // Removes all entries + folders, keeps password/key/settings. Resolves once the wipe lands

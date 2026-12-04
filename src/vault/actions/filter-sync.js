@@ -4,6 +4,7 @@ import { renderEntries } from '../ui/entries-render.js';
 import { renderTagsFilterBar } from '../ui/tags-filter.js';
 import { renderViewSettings } from '../ui/view-settings.js';
 import { renderFolderSidebar } from '../ui/folders.js';
+import { renderAdvancedSearchFields } from '../ui/advanced-search.js';
 
 function renderHome() {
   touchSession();
@@ -39,7 +40,7 @@ function clearAllFilters() {
     const el = document.getElementById(id);
     if (el) el.value = '';
   });
-  document.querySelectorAll('#adv-fields-checks input[type=checkbox]').forEach(cb => { cb.checked = false; });
+  if (FEATURE_ADVANCEDSEARCH) renderAdvancedSearchFields();
   renderHome();
 }
 
